@@ -71,8 +71,8 @@ func (e *epl) Encode(w io.Writer, job *driver.Job) error {
 		}
 		form = fmt.Sprintf("Q%d,B%d+0", length, min(max(int(math.Round(e.opts.BlackMarkMM*e.dpm())), least), 240))
 	default:
-		// ponytail: a fixed 3 mm gap; the sensor finds the real one. Add a gap_mm setting if a roll needs it.
-		form = fmt.Sprintf("Q%d,%d", length, int(3*e.dpm()))
+		// the roll's gap (3 mm when not given); the sensor finds the real one
+		form = fmt.Sprintf("Q%d,%d", length, int(math.Round(job.Media.Gap()*e.dpm())))
 	}
 	// LF first clears a half-sent command line (N, p.122); ZT prints the buffer's top row first
 	if _, err := fmt.Fprintf(w, "\nZT\nq%d\n%s\nD%d\n", width, form, e.density()); err != nil {

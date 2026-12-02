@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -123,6 +124,10 @@ type Printer struct {
 	// FeedMM is the paper fed after each label on models that feed by themselves (receipt and cat
 	// printers), to put the label past the tear bar; 0 = the model's default.
 	FeedMM float64 `yaml:"feed_mm,omitempty"`
+	// Offset moves the print on the label, in mm as the label reads (x right, y down; negative = left/up),
+	// for a printer whose print doesn't line up with the label's edges. Content moved past an edge is cut off.
+	// Found with the calibration label (setup wizard, or `pdb-print printers calibrate`).
+	Offset Offset `yaml:"offset_mm,omitempty"`
 	// AllowScaling prints labels whose size doesn't match the media by scaling them,
 	// instead of refusing with MEDIA_MISMATCH.
 	AllowScaling bool `yaml:"allow_scaling,omitempty"`
@@ -135,6 +140,15 @@ type Printer struct {
 
 // Adjust moves the print (dots; x > 0 right, y > 0 down) or sets the print width (0 = the media's).
 type Adjust struct{ XDots, YDots, PrintWidthDots int }
+
+// Offset is a print offset in mm (Printer.Offset).
+type Offset struct {
+	X float64 `yaml:"x,omitempty"`
+	Y float64 `yaml:"y,omitempty"`
+}
+
+// MaxOffsetMM bounds Offset on each axis: more than this is a wrong roll or setting, not an offset.
+const MaxOffsetMM = 10.0
 
 type Transport struct {
 	Kind   string `yaml:"kind"` // tcp | usb | ble | bt | serial (allowed kinds come from the model)
@@ -418,6 +432,8 @@ func (p *Printer) validate() error {
 		return fmt.Errorf("feed_mm: %s doesn't feed after a label by itself", m.ID)
 	case p.BlackMarkMM > 0 && !m.QuirkBool("black_mark"):
 		return fmt.Errorf("%s has no black mark setting", m.ID)
+	case !(math.Abs(p.Offset.X) <= MaxOffsetMM && math.Abs(p.Offset.Y) <= MaxOffsetMM): // NaN fails too
+		return fmt.Errorf("offset_mm x %v, y %v: each must be within ±%v mm", p.Offset.X, p.Offset.Y, MaxOffsetMM)
 	}
 	t := &p.Transport
 	switch t.Kind {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"time"
 
 	"github.com/francisrath/pdb-print/internal/devicedb"
@@ -62,6 +63,10 @@ type Options struct {
 	MediaLengthMM float64
 	Rotate        string // "" or "auto", "0", "90", "180", "270" (clockwise)
 	Threshold     uint8  // luminance below this is black; 0 = 128
+	// ShiftXDots/ShiftYDots move the content on the label in the page's own frame (x right, y down) after
+	// rendering, whatever the rotation: the raster keeps its size, blank comes in on one side and the
+	// other side is cut off.
+	ShiftXDots, ShiftYDots int
 }
 
 type Renderer struct {
@@ -265,7 +270,33 @@ func (r *Renderer) renderPage(doc references.FPDF_DOCUMENT, index int, o Options
 	if err != nil {
 		return nil, err
 	}
-	return threshold(buf.Buffer, stride.Stride, w, h, o.Threshold), nil
+	img := threshold(buf.Buffer, stride.Stride, w, h, o.Threshold)
+	shift(img, int(rot), o.ShiftXDots, o.ShiftYDots)
+	return img, nil
+}
+
+// shift moves img's content by (dx, dy) dots given in the page's frame, for a raster turned clockwise by q
+// quarter turns from it. White comes in behind; what moves past an edge is dropped.
+func shift(img *image.Gray, q, dx, dy int) {
+	for range ((q % 4) + 4) % 4 { // a page vector turned clockwise with the page: (x, y) -> (-y, x)
+		dx, dy = -dy, dx
+	}
+	if dx == 0 && dy == 0 {
+		return
+	}
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	src := slices.Clone(img.Pix)
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	for y := max(0, dy); y < min(h, h+dy); y++ {
+		sy := y - dy
+		x0, x1 := max(0, dx), min(w, w+dx)
+		if x0 >= x1 {
+			return
+		}
+		copy(img.Pix[y*img.Stride+x0:y*img.Stride+x1], src[sy*img.Stride+x0-dx:sy*img.Stride+x1-dx])
+	}
 }
 
 // check validates the input common to both renderers and fills in defaults.

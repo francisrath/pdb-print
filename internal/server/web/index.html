@@ -70,6 +70,19 @@
           <form method="post" action="/printers/{{.ID}}/delete" data-confirm="Remove printer {{.ID}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Remove</button></form>
         </td>
       </tr>
+      <tr class="sub">
+        <td colspan="6">
+          <details><summary>Print position{{if or .Offset.X .Offset.Y}}: {{printf "%+.1f" .Offset.X}} mm right, {{printf "%+.1f" .Offset.Y}} mm down{{end}}</summary>
+            <form method="post" action="/printers/{{.ID}}/calibrate" class="offset">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label>Right (mm) <input name="x" type="number" step="0.1" min="-10" max="10" value="{{printf "%.1f" .Offset.X}}"></label>
+              <label>Down (mm) <input name="y" type="number" step="0.1" min="-10" max="10" value="{{printf "%.1f" .Offset.Y}}"></label>
+              <button>Save and print calibration label</button>
+            </form>
+            <p class="muted">Moves the print on the label, for a print that doesn't line up with the label's edges. Negative moves it left or up.</p>
+          </details>
+        </td>
+      </tr>
     {{end}}
     </tbody>
   </table>

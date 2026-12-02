@@ -78,6 +78,8 @@ commands:
   printers list                    list configured printers
   printers status ID               query printer status and loaded media
   printers test ID [--dry-run OUT] print a test label sized for the loaded media
+  printers calibrate ID [--dry-run OUT]
+                                   print a label for lining up the print (offset_mm)
   media                            list known media and the models that take them
   discover [--subnet CIDR]... [--no-usb] [--no-network]
                                    find printers on USB and the local network (read-only)
@@ -855,8 +857,23 @@ func (a *app) printers(ctx context.Context, args []string) error {
 			return err
 		}
 		return a.printPDF(ctx, p.ID, *dryRun, printing.TestCard(p.Model, appVersion()))
+	case len(args) >= 2 && args[0] == "calibrate":
+		fs := flag.NewFlagSet("printers calibrate", flag.ContinueOnError)
+		dryRun := fs.String("dry-run", "", "write the printer byte stream to this file instead of printing")
+		pos, err := parse(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		if len(pos) != 1 {
+			break
+		}
+		p, err := a.cfg.Printer(pos[0])
+		if err != nil {
+			return err
+		}
+		return a.printPDF(ctx, p.ID, *dryRun, printing.CalibrationCard(p.Model, p.Offset))
 	}
-	return errors.New("usage: printers list | printers status ID | printers test ID [--dry-run OUT.bin]")
+	return errors.New("usage: printers list | printers status ID | printers test ID [--dry-run OUT.bin] | printers calibrate ID [--dry-run OUT.bin]")
 }
 
 // renderer names the PDF renderer jobs start with.

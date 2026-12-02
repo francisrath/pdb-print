@@ -65,6 +65,19 @@ func TestCardTagged(model, version, tag string) Source {
 	}
 }
 
+// CalibrationCard is a label for lining the print up with the label edges (pdfgen.CalibrationCard),
+// sized for whatever media is loaded; off is the offset it prints with, shown on it.
+func CalibrationCard(model string, off config.Offset) Source {
+	return func(m *devicedb.Media) ([]byte, error) {
+		length := m.LengthMM
+		if length == 0 {
+			length = 30 // continuous: the feed edges are cut where the label ends, only across matters
+		}
+		lines := []string{"calibrate", model, m.ID, fmt.Sprintf("offset x %+.1f y %+.1f mm", off.X, off.Y)}
+		return pdfgen.CalibrationCard(m.WidthMM, length, lines), nil
+	}
+}
+
 // PartLabel is a generated part label (title, part number, QR code, Code 128) at the media's size.
 func PartLabel(tag string) Source {
 	return func(m *devicedb.Media) ([]byte, error) {
@@ -150,6 +163,8 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		CheckSize:     !p.AllowScaling,
 		Rotate:        p.Rotate,
 		Threshold:     p.Threshold,
+		ShiftXDots:    offsetDots(p.Offset.X, m.DPI),
+		ShiftYDots:    offsetDots(p.Offset.Y, m.DPI),
 	}
 	var pages []*image.Gray
 	err := render.ErrPdftoppm
@@ -189,6 +204,9 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 	}
 	return pages, warnings, nil
 }
+
+// offsetDots is a print offset in whole dots at dpi.
+func offsetDots(mm float64, dpi int) int { return int(math.Round(mm * float64(dpi) / 25.4)) }
 
 // flip mirrors img in place left-right (h) and/or top-bottom (v); both = turned 180°.
 func flip(img *image.Gray, h, v bool) {

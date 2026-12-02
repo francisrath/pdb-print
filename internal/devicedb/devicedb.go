@@ -46,6 +46,24 @@ type Media struct {
 	OffsetPins int `yaml:"offset_pins"`
 	// EdgeMM is the unprintable edge per side across the media (guidance for label design).
 	EdgeMM float64 `yaml:"edge_mm"`
+	// GapMM is the gap between die-cut labels on the roll, for printers told the gap with the label size
+	// (TSPL, EPL); 0 = DefaultGapMM. Continuous media have none.
+	GapMM float64 `yaml:"gap_mm"`
+}
+
+// DefaultGapMM is the gap sent for die-cut media that don't give theirs: the common 3 mm. Gap-sensing
+// printers find the real gap themselves, so it only has to be close.
+const DefaultGapMM = 3.0
+
+// Gap is the gap between labels: GapMM, DefaultGapMM when unset, 0 for continuous media.
+func (m *Media) Gap() float64 {
+	switch {
+	case m.Kind == Continuous:
+		return 0
+	case m.GapMM > 0:
+		return m.GapMM
+	}
+	return DefaultGapMM
 }
 
 // Geometry is how a medium lies on one size of head, where that differs from the media entry:
@@ -204,6 +222,9 @@ func Load(fsys fs.FS) (*DB, error) {
 		for _, m := range f.Media {
 			if _, dup := db.media[m.ID]; dup || m.ID == "" {
 				errs = append(errs, fmt.Errorf("%s: media %q missing or defined twice", base, m.ID))
+			}
+			if m.GapMM < 0 || math.IsNaN(m.GapMM) || math.IsInf(m.GapMM, 0) || (m.GapMM > 0 && m.Kind != DieCut) {
+				errs = append(errs, fmt.Errorf("%s: media %s: gap_mm %v must be a finite gap of 0 or more, on die-cut media only", base, m.ID, m.GapMM))
 			}
 			db.media[m.ID] = m
 		}

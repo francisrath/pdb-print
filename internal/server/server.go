@@ -18,6 +18,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -195,6 +196,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /printers", s.savePrinter)
 	mux.HandleFunc("POST /printers/{id}/delete", s.deletePrinter)
 	mux.HandleFunc("POST /printers/{id}/test", s.testPrint)
+	mux.HandleFunc("POST /printers/{id}/calibrate", s.calibratePrinter)
 	mux.HandleFunc("GET /printers/{id}/status", s.printerStatus)
 	mux.HandleFunc("POST /routes", s.saveRoute)
 	mux.HandleFunc("POST /telemetry", s.saveTelemetry)
@@ -676,6 +678,7 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 				old := c.Printers[i]
 				p.Threshold, p.SNMPCommunity, p.NoSNMP, p.AllowScaling = old.Threshold, old.SNMPCommunity, old.NoSNMP, old.AllowScaling
 				p.Mirror, p.UpsideDown, p.MediaAllowed, p.BlackMarkMM = old.Mirror, old.UpsideDown, old.MediaAllowed, old.BlackMarkMM
+				p.Offset = old.Offset
 				c.Printers[i] = p
 				return nil
 			}
@@ -796,6 +799,47 @@ func (s *Server) testPrint(w http.ResponseWriter, r *http.Request) {
 	res, err := s.Svc.Print(r.Context(), p, "", printing.TestCard(p.Model, s.Version))
 	s.finish("web UI", "test label", p.ID, res, err)
 	s.redirect(w, r, "Test label "+resultText(res), err)
+}
+
+// calibratePrinter saves the print offset from the form (mm; empty = 0) and prints the calibration label
+// with it.
+func (s *Server) calibratePrinter(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var off config.Offset
+	for _, f := range []struct {
+		name string
+		v    *float64
+	}{{"x", &off.X}, {"y", &off.Y}} {
+		if t := strings.TrimSpace(strings.ReplaceAll(r.FormValue(f.name), ",", ".")); t != "" {
+			v, err := strconv.ParseFloat(t, 64)
+			if err != nil || math.IsNaN(v) {
+				s.redirect(w, r, "Calibration failed", fmt.Errorf("offset %s %q isn't a number", f.name, t))
+				return
+			}
+			*f.v = math.Round(v*10) / 10
+		}
+	}
+	err := s.update(func(c *config.Config) error {
+		for i := range c.Printers {
+			if c.Printers[i].ID == id {
+				c.Printers[i].Offset = off
+				return nil
+			}
+		}
+		return fmt.Errorf("no printer %q", id)
+	})
+	if err != nil {
+		s.redirect(w, r, "Calibration failed", err)
+		return
+	}
+	p, err := s.printer(id)
+	if err != nil {
+		s.redirect(w, r, "Calibration failed", err)
+		return
+	}
+	res, err := s.Svc.Print(r.Context(), p, "", printing.CalibrationCard(p.Model, p.Offset))
+	s.finish("web UI", "test label", p.ID, res, err)
+	s.redirect(w, r, fmt.Sprintf("Offset of %s saved (x %+.1f, y %+.1f mm); calibration label %s", id, off.X, off.Y, resultText(res)), err)
 }
 
 func (s *Server) printerStatus(w http.ResponseWriter, r *http.Request) {
