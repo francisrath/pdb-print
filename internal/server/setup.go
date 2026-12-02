@@ -36,11 +36,12 @@ type Draft struct {
 	APIChecked bool             // NoAgentAPI is known for the configured instance
 
 	Candidates []discovery.Candidate
-	Scanned    bool     // Candidates are from a finished search
-	Scanning   bool     // a search runs in the background (startScan)
-	ScanErr    string   // the last search failed and found nothing
-	BTNotes    []string // why Bluetooth printers weren't searched, one line each
-	scanGen    int      // the current search; results of an older one are dropped
+	Scanned    bool                  // Candidates are from a finished search
+	Scanning   bool                  // a search runs in the background (startScan)
+	ScanErr    string                // the last search failed and found nothing
+	BTNotes    []string              // why Bluetooth printers weren't searched, one line each
+	scanGen    int                   // the current search; results of an older one are dropped
+	probed     []discovery.Candidate // added by IP address ("Look there"): kept when a search finishes
 
 	Printer       config.Printer // the chosen printer (ID "setup" until named)
 	Printed       bool           // a test label came out
@@ -63,7 +64,7 @@ const draftStale = 15 * time.Minute
 // reset starts the wizard over (Part-DB step first, its check done again).
 func (d *Draft) reset() {
 	d.Instance, d.Notes, d.NoAgentAPI, d.APIChecked, d.APIErr, d.Candidates, d.Scanned, d.Saved = nil, nil, false, false, "", nil, false, nil
-	d.Scanning, d.ScanErr, d.BTNotes = false, "", nil
+	d.Scanning, d.ScanErr, d.BTNotes, d.probed = false, "", nil, nil
 	d.scanGen++ // a search still running belongs to the old session
 	d.resetPrinter(config.Printer{})
 }
@@ -252,6 +253,16 @@ func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
 	s.setupPage(w, r, "setup-printer", 2, map[string]any{"Rows": rows})
 }
 
+// addMissing appends the network printers of add that cs doesn't have (same kind and host).
+func addMissing(cs, add []discovery.Candidate) []discovery.Candidate {
+	for _, c := range add {
+		if !slices.ContainsFunc(cs, func(o discovery.Candidate) bool { return o.Kind == c.Kind && o.Host == c.Host }) {
+			cs = append(cs, c)
+		}
+	}
+	return cs
+}
+
 // startScan searches for printers in the background (USB, the LAN and Bluetooth, up to 30 s) and puts the
 // result in d when done; the caller holds d.mu. done is closed once the result is in d.
 func (s *Server) startScan(d *Draft) (done <-chan struct{}) {
@@ -282,7 +293,7 @@ func (s *Server) startScan(d *Draft) (done <-chan struct{}) {
 				d.BTNotes = append(d.BTNotes, l)
 			}
 		}
-		d.Candidates, d.Scanned = sortCandidates(cs), true
+		d.Candidates, d.Scanned = sortCandidates(addMissing(cs, d.probed)), true
 	}()
 	return ch
 }
@@ -413,12 +424,8 @@ func (s *Server) setupProbe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.Notes = []string{err.Error()}
 	}
-	for _, c := range cs {
-		if !slices.ContainsFunc(d.Candidates, func(o discovery.Candidate) bool { return o.Kind == c.Kind && o.Host == c.Host }) {
-			d.Candidates = append(d.Candidates, c)
-		}
-	}
-	d.Candidates = sortCandidates(d.Candidates)
+	d.probed = addMissing(d.probed, cs)
+	d.Candidates = sortCandidates(addMissing(d.Candidates, cs))
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 }
 

@@ -1165,6 +1165,9 @@ func TestPrinterSearchInBackground(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
 	h.srv.Discover = func(ctx context.Context, ip string) ([]discovery.Candidate, error) {
+		if ip != "" { // "Look there" while the search runs
+			return []discovery.Candidate{{Kind: "tcp", Host: ip, Port: 9100}}, nil
+		}
 		calls.Add(1)
 		<-release
 		return []discovery.Candidate{fakeQLCandidate(t, h)}, nil
@@ -1176,11 +1179,15 @@ func TestPrinterSearchInBackground(t *testing.T) {
 			t.Fatalf("while searching: %s", body)
 		}
 	}
+	wantRedirect(t, h.post("/setup/printer/probe", url.Values{"ip": {"10.20.30.40"}}), "/setup/printer")
 	close(release)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		body := h.do("GET", "/setup/printer", nil).Body.String()
 		if strings.Contains(body, "QL-810W") {
+			if !strings.Contains(body, "10.20.30.40") {
+				t.Errorf("the printer added by address during the search is gone: %s", body)
+			}
 			if strings.Contains(body, "http-equiv") {
 				t.Errorf("result page still reloads itself")
 			}
