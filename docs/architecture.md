@@ -459,7 +459,7 @@ nothing printable is sent.
 | Method | What it finds |
 |---|---|
 | USB (Linux sysfs, Windows usbprint.sys, macOS `pdb-print-usb list`) | printer-class USB printers: USB id, serial, IEEE 1284 device id |
-| Network | hosts on the local subnets (each at most a /24) with port 9100 open, named from SNMP `sysDescr` |
+| Network | hosts on the local subnets (each at most a /24; not those of VM, container or VPN interfaces) with port 9100 open, named from SNMP `sysDescr` |
 | Bluetooth LE | advertised names matching a model, and unknown devices with the cat printers' service `ae30` |
 | Bluetooth Classic | paired/known devices and an inquiry: names matching a model, or a printer class of device |
 | Serial | the ports present (what is plugged in can't be told) |

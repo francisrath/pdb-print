@@ -393,3 +393,49 @@ func TestBluetooth(t *testing.T) {
 		})
 	}
 }
+
+func TestLANSubnets(t *testing.T) {
+	pfx := func(s ...string) []netip.Prefix {
+		var ps []netip.Prefix
+		for _, x := range s {
+			ps = append(ps, netip.MustParsePrefix(x))
+		}
+		return ps
+	}
+	for _, tc := range []struct {
+		name string
+		ifs  []iface
+		want []netip.Prefix
+	}{
+		{"mac with OrbStack and Tailscale", []iface{
+			{Name: "en0", Prefixes: pfx("192.168.1.23/24")},
+			{Name: "bridge100", Prefixes: pfx("192.168.138.1/24")},
+			{Name: "bridge101", Prefixes: pfx("198.19.249.3/24")},
+			{Name: "bridge0", Prefixes: pfx("169.254.3.4/16")},
+			{Name: "utun10", PointToPoint: true, Prefixes: pfx("100.101.102.103/32")},
+		}, pfx("192.168.1.0/24")},
+		{"linux with docker, libvirt and wireguard", []iface{
+			{Name: "wlp2s0", Prefixes: pfx("10.0.0.17/24")},
+			{Name: "docker0", Prefixes: pfx("172.17.0.1/16")},
+			{Name: "br-3f2a9c", Prefixes: pfx("172.18.0.1/16")},
+			{Name: "virbr0", Prefixes: pfx("192.168.122.1/24")},
+			{Name: "wg0", Prefixes: pfx("10.8.0.2/24")},
+			{Name: "tailscale0", Prefixes: pfx("100.64.1.2/32")},
+		}, pfx("10.0.0.0/24")},
+		{"linux bridge br0 is the LAN", []iface{{Name: "br0", Prefixes: pfx("192.168.1.5/24")}}, pfx("192.168.1.0/24")},
+		{"windows with WSL and VirtualBox", []iface{
+			{Name: "Wi-Fi", Prefixes: pfx("192.168.0.40/24")},
+			{Name: "vEthernet (WSL (Hyper-V firewall))", Prefixes: pfx("172.29.96.1/20")},
+			{Name: "VirtualBox Host-Only Network", Prefixes: pfx("192.168.56.1/24")},
+			{Name: "Tailscale", Prefixes: pfx("100.90.1.1/32")},
+		}, pfx("192.168.0.0/24")},
+		{"only a virtual switch: scan it anyway", []iface{
+			{Name: "vEthernet (External)", Prefixes: pfx("192.168.1.9/24")},
+			{Name: "Ethernet"},
+		}, pfx("192.168.1.0/24")},
+	} {
+		if got := lanSubnets(tc.ifs); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
