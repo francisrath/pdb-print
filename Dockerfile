@@ -1,6 +1,6 @@
 # Built by GoReleaser from prebuilt binaries (see .goreleaser.yaml, dockers_v2).
 # distroless static: CA certificates for HTTPS to Part-DB, non-root user, no shell.
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 ARG TARGETPLATFORM
 COPY $TARGETPLATFORM/pdb-print /usr/bin/pdb-print
 # config dir owned by nonroot (65532): a volume mounted here starts out writable
