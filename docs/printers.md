@@ -145,13 +145,13 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | DA220 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TC200 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TDP-225 | USB, Network | tspl/tspl2 |  |
-| 🟡 | TDP-244 | USB | tspl/tspl2 |  |
+| 🟡 | TDP-244 | USB, Serial | tspl/tspl2 |  |
 | 🟡 | TDP-247 | USB, Network | tspl/tspl2 |  |
 | 🟡 | TE200 | USB, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TE210 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TE300 | USB, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TE310 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
-| 🟡 | TTP-244Pro | USB | tspl/tspl2 |  |
+| 🟡 | TTP-244Pro | USB, Serial | tspl/tspl2 |  |
 | 🟡 | TX200 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TX300 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 

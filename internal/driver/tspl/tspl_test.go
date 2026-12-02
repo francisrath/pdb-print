@@ -92,6 +92,16 @@ func TestEncodeGolden(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", b.String(), want)
 	}
 
+	// the roll's own gap
+	b.Reset()
+	gap2 := &devicedb.Media{ID: "label-40x30", Kind: devicedb.DieCut, WidthMM: 40, LengthMM: 30, GapMM: 2}
+	if err := d.Encode(&b, &driver.Job{Pages: []*image.Gray{gray(8, 1)}, Media: gap2}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(b.String(), "SIZE 40 mm,30 mm\r\nGAP 2 mm,0 mm\r\n") {
+		t.Errorf("gap_mm 2: %q", b.String())
+	}
+
 	// continuous: as long as the page (16 rows at 8 dots/mm = 2 mm), no gap
 	m.Quirks = map[string]any{"cutter": true}
 	b.Reset()

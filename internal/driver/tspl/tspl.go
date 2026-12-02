@@ -74,7 +74,7 @@ func (d *tspl) Encode(w io.Writer, job *driver.Job) error {
 	}
 	var b bytes.Buffer
 	for i, pg := range job.Pages {
-		length, gap := m.LengthMM, mm(float64(d.model.Quirk("gap_mm", 3)))
+		length, gap := m.LengthMM, mm(m.Gap())
 		if m.Kind == devicedb.Continuous || length == 0 {
 			length, gap = float64(pg.Bounds().Dy())/d.dpm(), "0"
 		}
