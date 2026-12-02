@@ -56,7 +56,8 @@ You can still set up the printer.</p>{{end}}
 {{if .D.NoAgentAPI}}<p class="flash err">This Part-DB can't send print jobs to a print server yet (it has no print agent
 API). You can still set up the printer; printing from Part-DB needs a newer Part-DB.</p>{{end}}
 {{if .Searching}}
-<p class="searching" role="status" aria-busy="true">Searching for printers on USB, the network and Bluetooth… This takes up to 15 seconds.</p>
+<p class="searching busy" role="status" aria-busy="true">Searching for printers on USB, the network and Bluetooth… This takes a few seconds.</p>
+<div class="nav"><a class="button secondary" href="/setup/partdb?edit=1">Back</a></div>
 {{else}}
 {{with .D.ScanErr}}<p class="flash err">Searching the network failed: {{.}}</p>{{end}}
 {{range .D.BTNotes}}<p class="flash">{{.}}</p>{{end}}
