@@ -68,3 +68,9 @@ label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--f
 
 .nudge { display: flex; flex-wrap: wrap; gap: .5em; align-items: end; }
 .nudge span { display: flex; flex-wrap: wrap; gap: .4em; }
+tr.sub td { padding-top: 0; }
+tr.sub summary { margin: 0 0 6px; font-size: .9rem; color: var(--muted); }
+form.offset { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 6px; }
+form.offset label { margin: 0 !important; }
+form.offset input { width: 7em; }
+tr:has(+ tr.sub) td { border-bottom: 0; }
