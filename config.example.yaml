@@ -37,6 +37,9 @@ printers:
     # allow_scaling: true       # print labels that don't match the roll by scaling instead of refusing
     # mirror: true              # print flipped left-right (set by the setup wizard's test print)
     # upside_down: true         # turn the print 180°, on top of rotate (likewise)
+    # offset_mm: {x: -1.5, y: -1}   # move the print on the label, mm as the label reads (x right, y down;
+                                # negative = left/up) when it doesn't line up with the label's edges; found with
+                                # `pdb-print printers calibrate ID` or the setup wizard's "Off-centre" picture
   # Zebra over the network (ZPL). Zebras don't report the label width: set media to the loaded size.
   # - id: shipping
   #   name: Shipping desk

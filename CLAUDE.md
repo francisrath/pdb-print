@@ -30,9 +30,11 @@ transports, §10 security, §22 decisions); per-phase designs and plans live in 
   `brother` (dialects `ql`: QL-800/810W/820NWB tested, older QLs and the 1296-pin QL-1050/1060N/1100 series
   untested; `pt-cbp`: PT-9500PC; `pt-raster`: PT-E550W/P750W/P710BT/P700/E500 and PT-P900 series, untested),
   `zpl` (Zebra desktop ZPL printers; industrial ZT and mobile ZQ series untested),
-  `cat` (Bluetooth LE "cat printers" GB/GT/YT/MX), `escpos` (ESC/POS raster: REGO RG-MTP80B, generic 58/80 mm).
+  `cat` (Bluetooth LE "cat printers" GB/GT/YT/MX), `escpos` (ESC/POS raster: REGO RG-MTP80B, generic 58/80 mm),
+  `tspl` (TSC and clones), `epl` (Zebra/Eltron EPL2), `dymo`, `phomemo` (untested on hardware), `niimbot` (B21S
+  tested, the other models untested).
 - **Transports** (`internal/transport/<kind>`, registered by config kind): `tcp`, `usb` (Linux usblp, Windows usbprint.sys, macOS via the helper `pdb-print-usb`), `ble` (Linux/Windows
-  in-process, macOS via the helper), `bt` (Bluetooth Classic RFCOMM: Linux/Windows sockets, macOS via the helper).
+  in-process, macOS via the helper), `bt` (Bluetooth Classic RFCOMM: Linux/Windows sockets, macOS via the helper), `serial` (RS-232).
 - **Sources**: CLI `print`, local HTTP API + web UI and setup wizard on `127.0.0.1:8631` (`/v1/handoff` for the
   bookmarklet), hot folder (`internal/source/hotfolder`), server-side agent jobs (`internal/source/agentjobs`).
 - **Other packages**: `config`, `partdb`, `render`, `printing` (the print service: per-printer lock, media, status,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -44,6 +45,7 @@ type Draft struct {
 	Msg           string         // status or hint after a fault picture
 	ShowReport    bool
 	FixRounds     int
+	Calibrating   bool // lining the print up with the label (calibration label, offset arrows)
 
 	SavedCurrent bool     // this printer is saved (a repeated Save goes to Done)
 	Saved        []string // names saved in this session
@@ -426,12 +428,12 @@ func (s *Server) setupTestPost(w http.ResponseWriter, r *http.Request) {
 	d.Msg = ""
 	switch r.FormValue("action") {
 	case "print":
-		s.setupPrint(r.Context(), d)
+		s.setupPrint(r.Context(), d, s.testCard(p))
 	case "media":
 		if _, ok := printing.LookupMedia(p, r.FormValue("media")); ok {
 			p.Media = r.FormValue("media")
 			d.AskMedia = false
-			s.setupPrint(r.Context(), d)
+			s.setupPrint(r.Context(), d, s.testCard(p))
 		}
 	case "right":
 		if d.Printed {
@@ -441,11 +443,11 @@ func (s *Server) setupTestPost(w http.ResponseWriter, r *http.Request) {
 	case "mirrored":
 		p.Mirror = !p.Mirror
 		d.FixRounds++
-		s.setupPrint(r.Context(), d)
+		s.setupPrint(r.Context(), d, s.testCard(p))
 	case "upside-down":
 		p.UpsideDown = !p.UpsideDown
 		d.FixRounds++
-		s.setupPrint(r.Context(), d)
+		s.setupPrint(r.Context(), d, s.testCard(p))
 	case "cut-off":
 		d.FixRounds++
 		if d.MediaReported {
@@ -456,6 +458,21 @@ func (s *Server) setupTestPost(w http.ResponseWriter, r *http.Request) {
 			d.AskMedia = true
 			d.Msg = "Labels come out cut off when the printer is set for another size."
 		}
+	case "position":
+		d.Calibrating = true
+		s.setupPrint(r.Context(), d, printing.CalibrationCard(p.Model, p.Offset))
+	case "move-up", "move-down", "move-left", "move-right":
+		step, _ := strconv.ParseFloat(r.FormValue("step"), 64)
+		moveOffset(&p.Offset, strings.TrimPrefix(r.FormValue("action"), "move-"), step)
+		s.setupPrint(r.Context(), d, printing.CalibrationCard(p.Model, p.Offset))
+	case "cal-reset":
+		p.Offset = config.Offset{}
+		s.setupPrint(r.Context(), d, printing.CalibrationCard(p.Model, p.Offset))
+	case "cal-print":
+		s.setupPrint(r.Context(), d, printing.CalibrationCard(p.Model, p.Offset))
+	case "cal-done":
+		d.Calibrating = false
+		s.setupPrint(r.Context(), d, s.testCard(p))
 	case "faint":
 		d.FixRounds++
 		d.Msg = s.statusLine(r.Context(), d) + " Faint prints usually come from an old or non-genuine roll, or a dirty print head: try a fresh roll."
@@ -471,9 +488,35 @@ func (s *Server) setupTestPost(w http.ResponseWriter, r *http.Request) {
 	s.testPage(w, r)
 }
 
+// testCard is the wizard's test label for p.
+func (s *Server) testCard(p *config.Printer) printing.Source {
+	return printing.TestCard(p.Model, s.Version)
+}
+
+// moveOffset moves the print by step mm (0.5 when unset; at most 5) in dir (up, down, left, right, as
+// the label reads), to 0.1 mm and within config.MaxOffsetMM.
+func moveOffset(o *config.Offset, dir string, step float64) {
+	if step <= 0 || step > 5 {
+		step = 0.5
+	}
+	clamp := func(v float64) float64 {
+		return max(-config.MaxOffsetMM, min(config.MaxOffsetMM, math.Round(v*10)/10))
+	}
+	switch dir {
+	case "up":
+		o.Y = clamp(o.Y - step)
+	case "down":
+		o.Y = clamp(o.Y + step)
+	case "left":
+		o.X = clamp(o.X - step)
+	case "right":
+		o.X = clamp(o.X + step)
+	}
+}
+
 // setupPrint prints the test card with the draft's settings; a printer that doesn't report its
 // roll is asked about first.
-func (s *Server) setupPrint(ctx context.Context, d *Draft) {
+func (s *Server) setupPrint(ctx context.Context, d *Draft, src printing.Source) {
 	p := &d.Printer
 	d.Printed = false // only a label printed with the current settings counts
 	if p.Media == "" {
@@ -500,7 +543,7 @@ func (s *Server) setupPrint(ctx context.Context, d *Draft) {
 	defer cancel()
 	s.setupPrints.Add(1) // serve waits for it before exiting
 	defer s.setupPrints.Done()
-	res, err := s.Svc.Print(ctx, p, "", printing.TestCard(p.Model, s.Version))
+	res, err := s.Svc.Print(ctx, p, "", src)
 	s.finish("setup wizard", "test label", p.ID, res, err)
 	if err != nil {
 		d.Msg = "The test label didn't print: " + err.Error()

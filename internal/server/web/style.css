@@ -54,6 +54,7 @@ form.pictures button:hover, form.pictures button:focus-visible { border-color: v
 .card { display: inline-block; position: relative; width: 96px; padding: 8px 6px; border: 1.5px solid currentColor; border-radius: 3px; font-size: .8rem; line-height: 1.3; background: var(--bg); overflow: hidden; }
 .card.mirrored { transform: scaleX(-1); }
 .card.upside-down { transform: rotate(180deg); }
+.card.off-position { padding: 14px 0 2px 16px; }
 .card.cut-off { clip-path: inset(0 0 45% 0); }
 .card.faint { opacity: .3; }
 .card.nothing { border-style: dashed; color: var(--muted); }
@@ -64,3 +65,12 @@ label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--f
 @media (prefers-reduced-motion: reduce) { .busy::before { animation-duration: 3s; } }
 .cmd { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+
+.nudge { display: flex; flex-wrap: wrap; gap: .5em; align-items: end; }
+.nudge span { display: flex; flex-wrap: wrap; gap: .4em; }
+tr.sub td { padding-top: 0; }
+tr.sub summary { margin: 0 0 6px; font-size: .9rem; color: var(--muted); }
+form.offset { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 6px; }
+form.offset label { margin: 0 !important; }
+form.offset input { width: 7em; }
+tr:has(+ tr.sub) td { border-bottom: 0; }

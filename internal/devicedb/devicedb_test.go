@@ -91,6 +91,10 @@ func TestLint(t *testing.T) {
 		"note untested":    {map[string]string{"data/q.yaml": "models:\n  - {id: Q1, driver: brother, dialect: ql, tested_note: works}\n"}, []string{"Q1", "tested_note"}},
 		"escpos no pins":   {map[string]string{"data/e.yaml": "models:\n  - {id: E1, driver: escpos, dialect: raster}\n"}, []string{"E1", "head_pins"}},
 		"tspl no pins":     {map[string]string{"data/t.yaml": "models:\n  - {id: T1, driver: tspl, dialect: tspl2}\n"}, []string{"T1", "head_pins"}},
+		"gap continuous":   {map[string]string{"data/m.yaml": "media:\n  - {id: c1, name: c, kind: continuous, width_mm: 57, gap_mm: 2}\n"}, []string{"m.yaml", "c1", "gap_mm"}},
+		"gap nan":          {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: .nan}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
+		"gap inf":          {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: .inf}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
+		"gap negative":     {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: -1}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
 		"media too wide":   {map[string]string{"data/m.yaml": "media:\n  - {id: wide, name: w, kind: continuous, width_mm: 62, printable_width_dots: 696, offset_pins: 32, dpi: 300}\n", "data/q.yaml": "models:\n  - {id: Q1, driver: brother, dialect: ql, head_pins: 720, media: [wide]}\n"}, []string{"Q1", "wide", "720"}},
 	} {
 		fsys := fstest.MapFS{}
@@ -381,5 +385,24 @@ func TestLintGeometry(t *testing.T) {
 	shrunk := strings.Replace(ok, "width_dots: 400, ", "", 1)
 	if _, err := devicedb.Load(fstest.MapFS{"data/m.yaml": {Data: []byte(shrunk)}}); err == nil {
 		t.Error("geometry without the full width: loaded")
+	}
+}
+
+func TestMediaGap(t *testing.T) {
+	for _, tc := range []struct {
+		m    devicedb.Media
+		want float64
+	}{
+		{devicedb.Media{Kind: devicedb.DieCut}, devicedb.DefaultGapMM},
+		{devicedb.Media{Kind: devicedb.DieCut, GapMM: 2}, 2},
+		{devicedb.Media{Kind: devicedb.Continuous}, 0},
+	} {
+		if got := tc.m.Gap(); got != tc.want {
+			t.Errorf("%+v: gap %v, want %v", tc.m, got, tc.want)
+		}
+	}
+	db := devicedb.Default()
+	if m, ok := db.Media("label-40x30"); !ok || m.Gap() != 2 {
+		t.Errorf("label-40x30: %+v, %v", m, ok)
 	}
 }

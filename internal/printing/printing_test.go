@@ -767,3 +767,65 @@ func TestUpdating(t *testing.T) {
 		}
 	}
 }
+
+// offset_mm moves the rendered label, as the label reads: x +1 mm on a 203 dpi head is 8 dots right, y -1 mm
+// cuts the first 8 rows.
+func TestOffsetMovesLabel(t *testing.T) {
+	s, _ := logged(t)
+	var m devicedb.Media
+	for _, md := range devicedb.Default().MediaFor(mustModel(t, "TE200")) {
+		if md.ID == "label-40x30" {
+			m = md
+		}
+	}
+	if m.ID != "label-40x30" {
+		t.Fatal("no label-40x30 on TE200")
+	}
+	p := &config.Printer{ID: "t", Model: "TE200", Media: m.ID, Transport: config.Transport{Kind: "usb", Device: "/dev/usb/lp0"}}
+	pdf := pdfgen.Page(40, 30, "0 g 0 0 1 30 re f 0 29 40 1 re f") // a 1 mm bar down the left and across the top
+	for _, tc := range []struct {
+		off              config.Offset
+		blackX, blackRow int // first black column on row 15, first black row in column 20
+	}{{config.Offset{}, 0, 0}, {config.Offset{X: 1}, 8, 0}, {config.Offset{X: 1, Y: 0.5}, 8, 4}, {config.Offset{Y: -0.5}, 0, 0}} {
+		p.Offset = tc.off
+		pages, err := s.Render(pdf, p, &m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := pages[0]
+		firstX, firstY := -1, -1
+		for x := 0; x < img.Bounds().Dx() && firstX < 0; x++ {
+			if img.GrayAt(x, 15).Y == 0 {
+				firstX = x
+			}
+		}
+		for y := 0; y < img.Bounds().Dy() && firstY < 0; y++ {
+			if img.GrayAt(20, y).Y == 0 {
+				firstY = y
+			}
+		}
+		if firstX != tc.blackX || firstY != tc.blackRow {
+			t.Errorf("%+v: first black column %d (want %d), row %d (want %d)", tc.off, firstX, tc.blackX, firstY, tc.blackRow)
+		}
+		if tc.off.Y < 0 { // the top bar (8 rows) lost 4 rows
+			n := 0
+			for y := 0; y < 12; y++ {
+				if img.GrayAt(20, y).Y == 0 {
+					n++
+				}
+			}
+			if n != 4 {
+				t.Errorf("%+v: top bar %d rows, want 4", tc.off, n)
+			}
+		}
+	}
+}
+
+func mustModel(t *testing.T, id string) *devicedb.Model {
+	t.Helper()
+	m, ok := devicedb.Default().Model(id)
+	if !ok {
+		t.Fatalf("no model %s", id)
+	}
+	return m
+}

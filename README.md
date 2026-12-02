@@ -49,7 +49,7 @@ real hardware, and which are implemented from the documentation only, is in [doc
 | Brother P-touch | USB, Network, Bluetooth Classic | PT-9500PC, PT-E550W, PT-P750W, PT-P710BT, PT-P900 series … | ✅ PT-9500PC |
 | Zebra (ZPL) | Network, USB, Bluetooth Classic, Serial | GK, GX, GC, ZD, ZP, ZT and ZQ series, LP2844-Z | ✅ GK420d (community) |
 | Zebra (EPL2) | USB, Network, Serial | LP/TLP 2824, 2844, 3842, 2722/2742 … | 🟡 not yet |
-| TSC and TSPL clones | USB, Network, Bluetooth Classic | TSC, Xprinter, Munbyn, iDPRT, HPRT | 🟡 not yet |
+| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | 🟡 not yet |
 | DYMO LabelWriter | USB, Serial (330) | 330, 400, 450 series, 4XL | 🟡 not yet |
 | Bluetooth "cat printers" | Bluetooth LE | GB01–03, GT01, YT01, MX05–MX10 | ✅ MX10 |
 | Niimbot, Phomemo | Bluetooth LE, USB serial (B21S) | Niimbot B1, B21, D11, D110 …; Phomemo M02, M110, M200, D30 … | ✅ B21S |
@@ -198,7 +198,9 @@ the agent answers only on the machine itself again. The code works once: it pair
 (the token goes to the OS keychain); "Add a printer" runs the same wizard from finding the printer on.
 
 The wizard asks how the test label came out and sets `mirror: true` or `upside_down: true` when it came
-out mirrored or upside down.
+out mirrored or upside down. "Off-centre" prints a calibration label instead (a frame on the label's edge and
+a millimetre scale in the middle of each side) with ↑ ↓ ← → buttons that move the print and print it again,
+and saves the result as `offset_mm`.
 
 ## Web UI and bookmarklet
 
@@ -289,6 +291,17 @@ masked). The Windows zip has `try-printer.cmd` and `TRY.md` for a double-click r
 
 Which models each family has, and which are tested: [docs/printers.md](docs/printers.md).
 
+### Lining the print up with the label (`offset_mm`)
+
+Where the print starts on the label differs a little between printers (where the gap sensor stops the
+roll, how the roll sits against the guide). If the print sits off the label's edges, set
+`offset_mm: {x: …, y: …}` on the printer: millimetres as the label reads, x to the right, y down, negative
+to the left or up. pdb-print moves the rendered label by that much before it goes to the printer, so it
+works the same on every printer; what moves past an edge is cut off. `pdb-print printers calibrate ID` (or
+"Position" next to the printer in the web UI, or the wizard's "Off-centre" picture) prints a calibration
+label: a frame on the label's very edge and a scale in the middle of each side with a bar every mm, the
+first on the edge. A lined-up print shows the whole frame and every scale's edge bar.
+
 ### The loaded roll decides the media
 
 For printers that report their roll (Brother QL and P-touch), swap a 29 mm roll for 12 mm and the next
@@ -362,10 +375,10 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 
 TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). **None of them has
 been tested on a real printer yet.** Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
-Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option. They aren't recognised automatically
+Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. They aren't recognised automatically
 (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
-or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with a 3 mm gap; the printer finds the gap itself.
+or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
 
 ```yaml
 - id: xprinter
