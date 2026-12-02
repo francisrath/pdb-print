@@ -165,7 +165,7 @@ func CalibrationCard(wMM, hMM float64, lines []string) []byte {
 	n := min(3.0, math.Floor(min(wMM, hMM)/2-2)) // scale length: up to 3 mm, short on tiny labels
 	bar := min(2.0, min(wMM, hMM)/8)
 	for i := 0.0; i <= n; i++ {
-		e := max(i, 0.1) // the edge bar sits just inside, so it isn't half lost in any print
+		e := max(i, 0.1)                                                                       // the edge bar sits just inside, so it isn't half lost in any print
 		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", wMM/2-bar/2, hMM-e, wMM/2+bar/2, hMM-e) // top
 		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", wMM/2-bar/2, e, wMM/2+bar/2, e)         // bottom
 		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", e, hMM/2-bar/2, e, hMM/2+bar/2)         // left

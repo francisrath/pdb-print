@@ -31,7 +31,8 @@ transports, §10 security, §22 decisions); per-phase designs and plans live in 
   untested; `pt-cbp`: PT-9500PC; `pt-raster`: PT-E550W/P750W/P710BT/P700/E500 and PT-P900 series, untested),
   `zpl` (Zebra desktop ZPL printers; industrial ZT and mobile ZQ series untested),
   `cat` (Bluetooth LE "cat printers" GB/GT/YT/MX), `escpos` (ESC/POS raster: REGO RG-MTP80B, generic 58/80 mm),
-  `tspl` (TSC and clones), `epl` (Zebra/Eltron EPL2), `dymo`, `niimbot`, `phomemo` (all untested on hardware).
+  `tspl` (TSC and clones), `epl` (Zebra/Eltron EPL2), `dymo`, `phomemo` (untested on hardware), `niimbot` (B21S
+  tested, the other models untested).
 - **Transports** (`internal/transport/<kind>`, registered by config kind): `tcp`, `usb` (Linux usblp, Windows usbprint.sys), `ble` (Linux/Windows
   in-process, macOS via the helper), `bt` (Bluetooth Classic RFCOMM: Linux/Windows sockets, macOS via the helper), `serial` (RS-232).
 - **Sources**: CLI `print`, local HTTP API + web UI and setup wizard on `127.0.0.1:8631` (`/v1/handoff` for the

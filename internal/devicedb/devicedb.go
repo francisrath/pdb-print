@@ -221,8 +221,8 @@ func Load(fsys fs.FS) (*DB, error) {
 			if _, dup := db.media[m.ID]; dup || m.ID == "" {
 				errs = append(errs, fmt.Errorf("%s: media %q missing or defined twice", base, m.ID))
 			}
-			if m.GapMM < 0 || (m.GapMM > 0 && m.Kind != DieCut) {
-				errs = append(errs, fmt.Errorf("%s: media %s: gap_mm %v is for die-cut media only and can't be negative", base, m.ID, m.GapMM))
+			if m.GapMM < 0 || math.IsNaN(m.GapMM) || math.IsInf(m.GapMM, 0) || (m.GapMM > 0 && m.Kind != DieCut) {
+				errs = append(errs, fmt.Errorf("%s: media %s: gap_mm %v must be a finite gap of 0 or more, on die-cut media only", base, m.ID, m.GapMM))
 			}
 			db.media[m.ID] = m
 		}

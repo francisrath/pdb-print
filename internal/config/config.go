@@ -432,7 +432,7 @@ func (p *Printer) validate() error {
 		return fmt.Errorf("feed_mm: %s doesn't feed after a label by itself", m.ID)
 	case p.BlackMarkMM > 0 && !m.QuirkBool("black_mark"):
 		return fmt.Errorf("%s has no black mark setting", m.ID)
-	case math.Abs(p.Offset.X) > MaxOffsetMM || math.Abs(p.Offset.Y) > MaxOffsetMM:
+	case !(math.Abs(p.Offset.X) <= MaxOffsetMM && math.Abs(p.Offset.Y) <= MaxOffsetMM): // NaN fails too
 		return fmt.Errorf("offset_mm x %v, y %v: each must be within ±%v mm", p.Offset.X, p.Offset.Y, MaxOffsetMM)
 	}
 	t := &p.Transport

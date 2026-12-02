@@ -92,6 +92,8 @@ func TestLint(t *testing.T) {
 		"escpos no pins":   {map[string]string{"data/e.yaml": "models:\n  - {id: E1, driver: escpos, dialect: raster}\n"}, []string{"E1", "head_pins"}},
 		"tspl no pins":     {map[string]string{"data/t.yaml": "models:\n  - {id: T1, driver: tspl, dialect: tspl2}\n"}, []string{"T1", "head_pins"}},
 		"gap continuous":   {map[string]string{"data/m.yaml": "media:\n  - {id: c1, name: c, kind: continuous, width_mm: 57, gap_mm: 2}\n"}, []string{"m.yaml", "c1", "gap_mm"}},
+		"gap nan":          {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: .nan}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
+		"gap inf":          {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: .inf}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
 		"gap negative":     {map[string]string{"data/m.yaml": "media:\n  - {id: d1, name: d, kind: die_cut, width_mm: 40, length_mm: 30, gap_mm: -1}\n"}, []string{"m.yaml", "d1", "gap_mm"}},
 		"media too wide":   {map[string]string{"data/m.yaml": "media:\n  - {id: wide, name: w, kind: continuous, width_mm: 62, printable_width_dots: 696, offset_pins: 32, dpi: 300}\n", "data/q.yaml": "models:\n  - {id: Q1, driver: brother, dialect: ql, head_pins: 720, media: [wide]}\n"}, []string{"Q1", "wide", "720"}},
 	} {
