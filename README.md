@@ -358,10 +358,10 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 
 TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). **None of them has
 been tested on a real printer yet.** Over USB (Linux, Windows), the network (port 9100) on models with Ethernet, or
-Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option. They aren't recognised automatically
+Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. They aren't recognised automatically
 (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
-or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with a 3 mm gap; the printer finds the gap itself.
+or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
 
 ```yaml
 - id: xprinter
