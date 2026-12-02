@@ -141,9 +141,8 @@ docker run --rm --network host --stop-timeout 130 \
   -v pdb-print:/home/nonroot/.config/pdb-print \
   ghcr.io/francisrath/pdb-print:latest
 ```
-The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`. New
-releases are published under both names until v0.5.0, then only as `ghcr.io/francisrath/pdb-print`,
-so switch to the new name.
+The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`, which
+gets no new releases. If you still run the old name, switch to `ghcr.io/francisrath/pdb-print`.
 On stop, the agent lets a print in progress finish (up to 2 minutes), hence `--stop-timeout 130`.
 The web UI binds loopback only, so `--network host` makes it reachable at `http://127.0.0.1:8631`
 on the host (and lets it find network printers). Until Part-DB is connected, the setup wizard is
