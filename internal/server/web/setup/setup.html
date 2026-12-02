@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up pdb-print</title>
+{{with .Refresh}}<meta http-equiv="refresh" content="{{.}}">{{end}}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/app.js" defer></script>
@@ -54,8 +55,12 @@ in Part-DB, click your user name (top right) → User settings → API tokens, a
 You can still set up the printer.</p>{{end}}
 {{if .D.NoAgentAPI}}<p class="flash err">This Part-DB can't send print jobs to a print server yet (it has no print agent
 API). You can still set up the printer; printing from Part-DB needs a newer Part-DB.</p>{{end}}
-{{with .ScanErr}}<p class="flash err">Searching the network failed: {{.}}</p>{{end}}
-{{with .BLENote}}<p class="flash">{{.}}</p>{{end}}
+{{if .Searching}}
+<p class="searching busy" role="status" aria-busy="true">Searching for printers on USB, the network and Bluetooth… This takes a few seconds.</p>
+<div class="nav"><a class="button secondary" href="/setup/partdb?edit=1">Back</a></div>
+{{else}}
+{{with .D.ScanErr}}<p class="flash err">Searching the network failed: {{.}}</p>{{end}}
+{{range .D.BTNotes}}<p class="flash">{{.}}</p>{{end}}
 {{if .Rows}}
 <form method="post" action="/setup/printer" id="pick">
   {{template "csrf" .}}
@@ -83,6 +88,7 @@ API). You can still set up the printer; printing from Part-DB needs a newer Part
   <span><a class="button secondary" href="/setup/printer?rescan=1" data-busy="Searching…">Search again</a>
   {{if .Rows}}<button form="pick">Next</button>{{end}}</span>
 </div>
+{{end}}
 {{template "setup-bottom" .}}{{end}}
 
 {{define "card"}}<span class="card {{.}}"><b>▲ TOP</b><br>pdb-print<i></i></span>{{end}}

@@ -118,6 +118,9 @@ type Server struct {
 	Discover func(ctx context.Context, ip string) ([]discovery.Candidate, error)
 	// Identify asks an unknown printer what it is; nil = discovery.Identify.
 	Identify func(ctx context.Context, db *devicedb.DB, c discovery.Candidate) (discovery.Candidate, string, error)
+	// ScanWait is how long the wizard's printer page waits for a search before it shows "Searching…"
+	// (0 = 700 ms; tests set it longer so the page always has the result).
+	ScanWait time.Duration
 
 	mu          sync.Mutex // guards cfg, flash, jobs, seen
 	cfg         *config.Config
