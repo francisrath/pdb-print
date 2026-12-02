@@ -314,6 +314,24 @@ func TestPrinterCRUDAndTestPrint(t *testing.T) {
 	}
 	<-h.jobs
 
+	h.post("/printers/ql/calibrate", url.Values{"x": {"-1,5"}, "y": {"0.75"}})
+	if p, _ := h.srv.config().Printer("ql"); p.Offset != (config.Offset{X: -1.5, Y: 0.8}) || !strings.Contains(h.flash(), "calibration label 1 page(s)") {
+		t.Errorf("calibrate: %+v %q", p.Offset, h.flash())
+	}
+	<-h.jobs
+	ql, _ := h.srv.config().Printer("ql")
+	h.post("/printers", url.Values{"id": {"ql"}, "model": {ql.Model}, "host": {ql.Transport.Host}, "port": {strconv.Itoa(ql.Transport.Port)},
+		"media": {ql.Media}, "rotate": {ql.Rotate}, "cut": {ql.Cut}})
+	if p, _ := h.srv.config().Printer("ql"); p.Offset.X != -1.5 {
+		t.Errorf("editing in the UI dropped the offset: %+v", p.Offset)
+	}
+	for _, bad := range []url.Values{{"x": {"11"}}, {"y": {"up"}}} {
+		h.post("/printers/ql/calibrate", bad)
+		if !strings.Contains(h.flash(), "Calibration failed") {
+			t.Errorf("%v: %q", bad, h.flash())
+		}
+	}
+
 	w := h.do("GET", "/printers/ql/status", nil)
 	if !strings.Contains(w.Body.String(), "no status over tcp") || !strings.Contains(w.Body.String(), `"ok":true`) {
 		t.Errorf("status: %s", w.Body)

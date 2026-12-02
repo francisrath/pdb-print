@@ -67,6 +67,15 @@
         <td data-status="{{.ID}}" class="muted">…</td>
         <td class="actions">
           <form method="post" action="/printers/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Test print</button></form>
+          <details class="calibrate"><summary>Position</summary>
+            <form method="post" action="/printers/{{.ID}}/calibrate">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <label>Right <input name="x" type="number" step="0.1" min="-10" max="10" value="{{printf "%.1f" .Offset.X}}" size="5"> mm</label>
+              <label>Down <input name="y" type="number" step="0.1" min="-10" max="10" value="{{printf "%.1f" .Offset.Y}}" size="5"> mm</label>
+              <button>Save and print calibration label</button>
+              <p class="muted">Moves the print on the label (negative = left or up), for a print that doesn't line up with the label's edges.</p>
+            </form>
+          </details>
           <form method="post" action="/printers/{{.ID}}/delete" data-confirm="Remove printer {{.ID}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Remove</button></form>
         </td>
       </tr>

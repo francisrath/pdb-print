@@ -104,6 +104,30 @@ API). You can still set up the printer; printing from Part-DB needs a newer Part
 {{else if not .D.Printed}}
   <p>Print a test label to check that everything comes out right.</p>
   <form method="post" action="/setup/test">{{template "csrf" .}}<button name="action" value="print" data-busy="Printing…">Print test label</button></form>
+{{else if .D.Calibrating}}
+  {{$o := $p.Offset}}
+  <p>A calibration label is printing. It has a frame on the label's very edge and a small scale in the middle
+  of each side, with a bar every millimetre starting at the edge.</p>
+  <p class="muted">Move the print until the whole frame shows and the gaps to the label's edges look even. For
+  example, if the top scale's first bar is cut off and there's white below the bottom of the frame, move it down.</p>
+  <p>Offset now: <strong>{{printf "%+.1f" $o.X}} mm</strong> to the right, <strong>{{printf "%+.1f" $o.Y}} mm</strong> down.</p>
+  <form method="post" action="/setup/test" class="nudge">
+    {{template "csrf" .}}
+    <label>Step <select name="step"><option value="0.5">0.5 mm</option><option value="1">1 mm</option><option value="2">2 mm</option><option value="0.2">0.2 mm</option></select></label>
+    <span>
+      <button name="action" value="move-up" data-busy="Printing…">↑ Up</button>
+      <button name="action" value="move-down" data-busy="Printing…">↓ Down</button>
+      <button name="action" value="move-left" data-busy="Printing…">← Left</button>
+      <button name="action" value="move-right" data-busy="Printing…">→ Right</button>
+    </span>
+  </form>
+  <p class="muted">Each move prints the calibration label again. Up, down, left and right are as the label reads, with ▲ TOP at the top.</p>
+  <form method="post" action="/setup/test">
+    {{template "csrf" .}}
+    <button name="action" value="cal-done" data-busy="Printing…">Lined up: print the test label</button>
+    <button class="secondary" name="action" value="cal-print" data-busy="Printing…">Print again</button>
+    <button class="secondary" name="action" value="cal-reset" data-busy="Printing…">Reset to 0</button>
+  </form>
 {{else}}
   <p>A test label is printing. Which one looks like yours?</p>
   <form method="post" action="/setup/test" class="pictures">
@@ -112,6 +136,7 @@ API). You can still set up the printer; printing from Part-DB needs a newer Part
     <button name="action" value="mirrored">{{template "card" "mirrored"}}Mirrored</button>
     <button name="action" value="upside-down">{{template "card" "upside-down"}}Upside down</button>
     <button name="action" value="cut-off">{{template "card" "cut-off"}}Cut off</button>
+    <button name="action" value="position">{{template "card" "off-position"}}Off-centre</button>
     <button name="action" value="faint">{{template "card" "faint"}}Too faint</button>
     <button name="action" value="nothing"><span class="card nothing">nothing<br>came out</span>Nothing printed</button>
   </form>

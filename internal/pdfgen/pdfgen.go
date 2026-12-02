@@ -155,3 +155,36 @@ func textWidthEm(s string) float64 {
 	}
 	return float64(w) / 1000
 }
+
+// CalibrationCard is a wMM×hMM label for lining the print up with the label: a frame on the label's very
+// edge, a 3 mm scale from the middle of each edge inward (a bar every mm, the first on the edge) and "TOP",
+// with the given text lines. A print that sits right shows the whole frame and every scale's edge bar.
+func CalibrationCard(wMM, hMM float64, lines []string) []byte {
+	var c strings.Builder
+	fmt.Fprintf(&c, "0 g 0.3 w 0.15 0.15 %.2f %.2f re S\n0.2 w\n", wMM-0.3, hMM-0.3)
+	n := min(3.0, math.Floor(min(wMM, hMM)/2-2)) // scale length: up to 3 mm, short on tiny labels
+	bar := min(2.0, min(wMM, hMM)/8)
+	for i := 0.0; i <= n; i++ {
+		e := max(i, 0.1) // the edge bar sits just inside, so it isn't half lost in any print
+		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", wMM/2-bar/2, hMM-e, wMM/2+bar/2, hMM-e) // top
+		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", wMM/2-bar/2, e, wMM/2+bar/2, e)         // bottom
+		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", e, hMM/2-bar/2, e, hMM/2+bar/2)         // left
+		fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n", wMM-e, hMM/2-bar/2, wMM-e, hMM/2+bar/2) // right
+	}
+	fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l S\n%.2f 0 m %.2f %.2f l S\n", wMM/2, hMM, wMM/2, hMM-n, wMM/2, wMM/2, n)
+	fmt.Fprintf(&c, "0 %.2f m %.2f %.2f l S\n%.2f %.2f m %.2f %.2f l S\n", hMM/2, n, hMM/2, wMM, hMM/2, wMM-n, hMM/2)
+	size := min(max(min(wMM, hMM)/10, 1.2), 3.2)
+	x := n + 1.5
+	y := hMM - n - 1 - size
+	fmt.Fprintf(&c, "%.2f %.2f m %.2f %.2f l %.2f %.2f l h f\n", x, y, x+size*0.8, y, x+size*0.4, y+size*0.75)
+	fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (TOP) Tj ET\n", size, x+size, y)
+	for _, s := range lines {
+		y -= size * 1.3
+		if y < n+1 {
+			break
+		}
+		fs := math.Floor(min(size, (wMM-2*x)/max(textWidthEm(s), 0.001))*100) / 100
+		fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", fs, x, y, Text(s))
+	}
+	return Page(wMM, hMM, c.String())
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"testing"
 
@@ -206,5 +207,38 @@ func TestPdftoppmMatchesPDFium(t *testing.T) {
 	}
 	if _, err = pp.Render([]byte("%PDF-1.4 garbage"), Options{WidthDots: 306}); !errors.Is(err, ErrPdftoppm) {
 		t.Errorf("broken PDF: %v", err)
+	}
+}
+
+// TestShiftFollowsRotation: shifting the turned raster by a page-frame offset is the same as shifting the
+// upright page and turning it afterwards, for every quarter turn and both directions.
+func TestShiftFollowsRotation(t *testing.T) {
+	page := func() *image.Gray {
+		img := image.NewGray(image.Rect(0, 0, 5, 3))
+		for i := range img.Pix {
+			img.Pix[i] = 255
+		}
+		img.SetGray(1, 1, color.Gray{0})
+		img.SetGray(4, 0, color.Gray{0})
+		return img
+	}
+	for q := range 4 {
+		for _, d := range [][2]int{{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {2, -1}, {-3, 2}, {9, 0}} {
+			want := page()
+			shift(want, 0, d[0], d[1])
+			want = rotateCW(want, q)
+			got := rotateCW(page(), q)
+			shift(got, q, d[0], d[1])
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Errorf("q=%d d=%v:\ngot  %v\nwant %v", q, d, got.Pix, want.Pix)
+			}
+		}
+	}
+	img := page()
+	shift(img, 0, 1, 1) // (1,1) moves to (2,2); (4,0) moves past the right edge
+	for i, v := range img.Pix {
+		if black := i == 2*img.Stride+2; (v == 0) != black {
+			t.Fatalf("shift(1,1): pixel %d = %d", i, v)
+		}
 	}
 }

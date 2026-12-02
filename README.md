@@ -198,7 +198,9 @@ the agent answers only on the machine itself again. The code works once: it pair
 (the token goes to the OS keychain); "Add a printer" runs the same wizard from finding the printer on.
 
 The wizard asks how the test label came out and sets `mirror: true` or `upside_down: true` when it came
-out mirrored or upside down.
+out mirrored or upside down. "Off-centre" prints a calibration label instead (a frame on the label's edge and
+a millimetre scale in the middle of each side) with ↑ ↓ ← → buttons that move the print and print it again,
+and saves the result as `offset_mm`.
 
 ## Web UI and bookmarklet
 
@@ -284,6 +286,17 @@ masked). The Windows zip has `try-printer.cmd` and `TRY.md` for a double-click r
 ## Printer notes
 
 Which models each family has, and which are tested: [docs/printers.md](docs/printers.md).
+
+### Lining the print up with the label (`offset_mm`)
+
+Where the print starts on the label differs a little between printers (where the gap sensor stops the
+roll, how the roll sits against the guide). If the print sits off the label's edges, set
+`offset_mm: {x: …, y: …}` on the printer: millimetres as the label reads, x to the right, y down, negative
+to the left or up. pdb-print moves the rendered label by that much before it goes to the printer, so it
+works the same on every printer; what moves past an edge is cut off. `pdb-print printers calibrate ID` (or
+"Position" next to the printer in the web UI, or the wizard's "Off-centre" picture) prints a calibration
+label: a frame on the label's very edge and a scale in the middle of each side with a bar every mm, the
+first on the edge. A lined-up print shows the whole frame and every scale's edge bar.
 
 ### The loaded roll decides the media
 

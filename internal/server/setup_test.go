@@ -158,6 +158,56 @@ func TestFinishWritesFixes(t *testing.T) {
 	}
 }
 
+// Off-centre prints the calibration label; each arrow moves the offset (as the label reads) and prints it
+// again; the offset is saved with the printer.
+func TestCalibrateOffset(t *testing.T) {
+	h := newHarness(t)
+	wizardToTest(t, h, partDBWith(t, h, nil))
+	if w := h.post("/setup/test", url.Values{"action": {"position"}}); !strings.Contains(w.Body.String(), "calibration label") {
+		t.Fatalf("off-centre: %s", w.Body)
+	}
+	<-h.jobs
+	for _, a := range []url.Values{
+		{"action": {"move-up"}, "step": {"1"}},
+		{"action": {"move-up"}, "step": {"0.5"}},
+		{"action": {"move-left"}},                  // default step 0.5
+		{"action": {"move-right"}, "step": {"99"}}, // out of range: 0.5
+		{"action": {"move-left"}, "step": {"2"}},
+	} {
+		if w := h.post("/setup/test", a); w.Code != http.StatusOK {
+			t.Fatalf("%v: %d %s", a, w.Code, w.Body)
+		}
+		<-h.jobs
+	}
+	if o := h.srv.local.Draft.Printer.Offset; o != (config.Offset{X: -2, Y: -1.5}) {
+		t.Errorf("offset %+v, want x -2 y -1.5", o)
+	}
+	if w := h.post("/setup/test", url.Values{"action": {"cal-done"}}); !strings.Contains(w.Body.String(), "Which one looks like yours") {
+		t.Errorf("done: %s", w.Body)
+	}
+	<-h.jobs
+	h.post("/setup/test", url.Values{"action": {"right"}})
+	wantRedirect(t, h.post("/setup/name", url.Values{"name": {"Desk"}}), "/setup/done")
+	if p, err := h.srv.config().Printer("desk"); err != nil || p.Offset != (config.Offset{X: -2, Y: -1.5}) {
+		t.Errorf("offset not saved: %+v %v", p, err)
+	}
+}
+
+func TestMoveOffset(t *testing.T) {
+	o := config.Offset{X: 9.8, Y: -9.9}
+	moveOffset(&o, "right", 1)
+	moveOffset(&o, "up", 0.3)
+	moveOffset(&o, "sideways", 1)
+	if o != (config.Offset{X: config.MaxOffsetMM, Y: -config.MaxOffsetMM}) {
+		t.Errorf("clamped: %+v", o)
+	}
+	o = config.Offset{}
+	moveOffset(&o, "down", 0.15) // rounded to 0.1 mm
+	if o.Y != 0.2 && o.Y != 0.1 {
+		t.Errorf("rounded: %+v", o)
+	}
+}
+
 func TestCutOffPicksMedia(t *testing.T) {
 	h := newHarness(t)
 	wizardToTest(t, h, partDBWith(t, h, nil))
