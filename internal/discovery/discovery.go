@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,8 +111,8 @@ func byUSB(db *devicedb.DB, usbID, mdl string) *devicedb.Model {
 	return byMDL
 }
 
-// Options for Network and Bluetooth. Network's zero values: the host's subnets (each at most a /24), port
-// 9100, 300 ms per connect, 64 at a time, 30 s in all, real TCP and SNMP (community public). BLE and BT
+// Options for Network and Bluetooth. Network's zero values: the host's LAN subnets (LocalSubnets), port
+// 9100, 1 s per connect, 256 at a time (a /24 in about a second), 30 s in all, real TCP and SNMP (community public). BLE and BT
 // use only Timeout (0 = 8 s) and ScanBLE / ScanBT.
 type Options struct {
 	Subnets     []netip.Prefix // IPv4, at most /22 each (1024 addresses)
@@ -150,10 +151,10 @@ func Network(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, erro
 		o.Port = 9100
 	}
 	if o.DialTimeout == 0 {
-		o.DialTimeout = 300 * time.Millisecond
+		o.DialTimeout = time.Second // a printer on Wi-Fi that dozes can take several hundred ms to answer
 	}
 	if o.Workers == 0 {
-		o.Workers = 64
+		o.Workers = 256
 	}
 	if o.Dial == nil {
 		var d net.Dialer
@@ -322,24 +323,64 @@ func note(what string, err error) string {
 	return what + " not searched: " + err.Error()
 }
 
-// LocalSubnets are the host's non-loopback IPv4 subnets, each at most a /24.
+// LocalSubnets are the host's non-loopback IPv4 subnets, each at most a /24, without those of virtual
+// machine, container and VPN interfaces (see lanSubnets).
 func LocalSubnets() []netip.Prefix {
-	var ps []netip.Prefix
-	ifs, _ := net.Interfaces()
-	for _, ifc := range ifs {
+	var ifs []iface
+	all, _ := net.Interfaces()
+	for _, ifc := range all {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		f := iface{Name: ifc.Name, PointToPoint: ifc.Flags&net.FlagPointToPoint != 0}
 		addrs, _ := ifc.Addrs()
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
 				if p, err := netip.ParsePrefix(n.String()); err == nil && p.Addr().Is4() {
-					ps = append(ps, p)
+					f.Prefixes = append(f.Prefixes, p)
 				}
 			}
 		}
+		ifs = append(ifs, f)
 	}
-	return capTo24(ps)
+	return lanSubnets(ifs)
+}
+
+// iface is what lanSubnets needs from a network interface (up, not loopback).
+type iface struct {
+	Name         string
+	PointToPoint bool
+	Prefixes     []netip.Prefix
+}
+
+// virtualNames are interface names (lower case) of virtual machine, container and VPN networks, where no
+// label printer sits: Docker, Podman, libvirt, LXC, Kubernetes, VirtualBox, VMware, Parallels, Hyper-V and
+// WSL ("vEthernet (…)"), WireGuard, Tailscale, ZeroTier, OpenVPN tun/tap.
+var virtualNames = regexp.MustCompile(`^(docker|br-|veth|virbr|vnet|lxc|lxd|cni|flannel|cali|podman|vboxnet|vmnet|vmenet|vethernet|wg|tailscale|zt|tun|tap|utun|ipsec|gif|stf|anpi)|^bridge1\d\d$|virtualbox|vmware|hyper-v|wsl|parallels|tailscale|zerotier|wireguard|openvpn`)
+
+// cgnat is 100.64.0.0/10: Tailscale's addresses (and carrier-grade NAT, never a printer LAN).
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// lanSubnets are the subnets worth scanning for printers: each interface's IPv4 subnets, at most a /24
+// each (capTo24), leaving out point-to-point links (VPNs), interfaces named like a virtual network (macOS
+// bridge100+ are the shares of VM apps such as OrbStack, Docker and UTM) and Tailscale's 100.64/10.
+// Searching those made the scan several times slower and never found a printer. If nothing is left (a
+// LAN reached only through a virtual switch, such as a Hyper-V external switch), all subnets are scanned.
+func lanSubnets(ifs []iface) []netip.Prefix {
+	var all, lan []netip.Prefix
+	for _, f := range ifs {
+		skip := f.PointToPoint || virtualNames.MatchString(strings.ToLower(f.Name))
+		for _, p := range f.Prefixes {
+			all = append(all, p)
+			if !skip && !cgnat.Contains(p.Addr()) {
+				lan = append(lan, p)
+			}
+		}
+	}
+	if lan := capTo24(lan); len(lan) > 0 {
+		return lan
+	}
+	return capTo24(all)
 }
 
 // capTo24 narrows each prefix to at most the /24 around its address (no host-wide /16 scans) and

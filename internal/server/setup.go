@@ -36,7 +36,12 @@ type Draft struct {
 	APIChecked bool             // NoAgentAPI is known for the configured instance
 
 	Candidates []discovery.Candidate
-	Scanned    bool
+	Scanned    bool                  // Candidates are from a finished search
+	Scanning   bool                  // a search runs in the background (startScan)
+	ScanErr    string                // the last search failed and found nothing
+	BTNotes    []string              // why Bluetooth printers weren't searched, one line each
+	scanGen    int                   // the current search; results of an older one are dropped
+	probed     []discovery.Candidate // added by IP address ("Look there"): kept when a search finishes
 
 	Printer       config.Printer // the chosen printer (ID "setup" until named)
 	Printed       bool           // a test label came out
@@ -59,6 +64,8 @@ const draftStale = 15 * time.Minute
 // reset starts the wizard over (Part-DB step first, its check done again).
 func (d *Draft) reset() {
 	d.Instance, d.Notes, d.NoAgentAPI, d.APIChecked, d.APIErr, d.Candidates, d.Scanned, d.Saved = nil, nil, false, false, "", nil, false, nil
+	d.Scanning, d.ScanErr, d.BTNotes, d.probed = false, "", nil, nil
+	d.scanGen++ // a search still running belongs to the old session
 	d.resetPrinter(config.Printer{})
 }
 
@@ -206,23 +213,27 @@ func partDBError(err error) string {
 
 // --- step 2: printer
 
+// scanWait is how long the printer page waits for a search before it shows "Searching…" and reloads
+// itself until the search is done (most searches take a few seconds: Bluetooth listens for 8 s).
+const scanWait = 700 * time.Millisecond
+
 func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
 	_, d, unlock := lockDraft(r)
-	defer unlock()
-	var scanErr, bleNote string
-	if !d.Scanned || r.URL.Query().Get("rescan") != "" {
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		start := time.Now()
-		cs, note, err := s.discover(ctx, "")
-		cancel()
-		s.Log.Info("setup: printer search", "subnets", fmt.Sprint(discovery.LocalSubnets()), "found", len(cs),
-			"took", time.Since(start).Round(time.Millisecond), "bluetooth", note, "err", err)
-		if err != nil && len(cs) == 0 {
-			scanErr = err.Error()
+	if !d.Scanning && (!d.Scanned || r.URL.Query().Get("rescan") != "") {
+		done := s.startScan(d)
+		unlock()
+		wait := cmp.Or(s.ScanWait, scanWait)
+		select {
+		case <-done:
+		case <-time.After(wait):
+		case <-r.Context().Done():
 		}
-		bleNote = note
-		s.seenBluetooth(cs)
-		d.Candidates, d.Scanned = sortCandidates(cs), true
+		_, d, unlock = lockDraft(r)
+	}
+	defer unlock()
+	if d.Scanning {
+		s.setupPage(w, r, "setup-printer", 2, map[string]any{"Searching": true, "Refresh": "1; url=/setup/printer"})
+		return
 	}
 	type row struct {
 		Index     int
@@ -239,7 +250,52 @@ func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
 			((c.Kind == "tcp" && d.Printer.Transport.Host == c.Host) || (d.Printer.Transport.Address != "" && btSame(d.Printer.Transport, c)) || (c.Kind == "usb" && d.Printer.Transport.Kind == "usb" && d.Printer.Transport.USBID == c.USBID && d.Printer.Transport.Serial == c.Serial && (c.USBID != "" || d.Printer.Transport.Device == c.Device)))
 		rows = append(rows, row{Index: i, C: c, Supported: c.Status == discovery.Supported, Where: where(c), Existing: s.existing(c), Current: cur, Name: c.Name()})
 	}
-	s.setupPage(w, r, "setup-printer", 2, map[string]any{"Rows": rows, "ScanErr": scanErr, "BLENote": bleNote})
+	s.setupPage(w, r, "setup-printer", 2, map[string]any{"Rows": rows})
+}
+
+// addMissing appends the network printers of add that cs doesn't have (same kind and host).
+func addMissing(cs, add []discovery.Candidate) []discovery.Candidate {
+	for _, c := range add {
+		if !slices.ContainsFunc(cs, func(o discovery.Candidate) bool { return o.Kind == c.Kind && o.Host == c.Host }) {
+			cs = append(cs, c)
+		}
+	}
+	return cs
+}
+
+// startScan searches for printers in the background (USB, the LAN and Bluetooth, up to 30 s) and puts the
+// result in d when done; the caller holds d.mu. done is closed once the result is in d.
+func (s *Server) startScan(d *Draft) (done <-chan struct{}) {
+	d.scanGen++
+	gen := d.scanGen
+	d.Scanning = true
+	ch := make(chan struct{})
+	go func() {
+		defer close(ch)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		start := time.Now()
+		cs, note, err := s.discover(ctx, "")
+		cancel()
+		s.Log.Info("setup: printer search", "subnets", fmt.Sprint(discovery.LocalSubnets()), "found", len(cs),
+			"took", time.Since(start).Round(time.Millisecond), "bluetooth", note, "err", err)
+		s.seenBluetooth(cs)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.scanGen != gen {
+			return
+		}
+		d.Scanning, d.ScanErr, d.BTNotes = false, "", nil
+		if err != nil && len(cs) == 0 {
+			d.ScanErr = err.Error()
+		}
+		for l := range strings.SplitSeq(note, "\n") {
+			if l != "" {
+				d.BTNotes = append(d.BTNotes, l)
+			}
+		}
+		d.Candidates, d.Scanned = sortCandidates(addMissing(cs, d.probed)), true
+	}()
+	return ch
 }
 
 func sortCandidates(cs []discovery.Candidate) []discovery.Candidate {
@@ -368,12 +424,8 @@ func (s *Server) setupProbe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.Notes = []string{err.Error()}
 	}
-	for _, c := range cs {
-		if !slices.ContainsFunc(d.Candidates, func(o discovery.Candidate) bool { return o.Kind == c.Kind && o.Host == c.Host }) {
-			d.Candidates = append(d.Candidates, c)
-		}
-	}
-	d.Candidates = sortCandidates(d.Candidates)
+	d.probed = addMissing(d.probed, cs)
+	d.Candidates = sortCandidates(addMissing(d.Candidates, cs))
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 }
 

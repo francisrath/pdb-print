@@ -116,6 +116,9 @@ type Server struct {
 	setupPrints sync.WaitGroup // wizard test prints in progress
 	// Discover finds printers for the wizard (ip "" = USB, the LAN and Bluetooth); nil = discovery package.
 	Discover func(ctx context.Context, ip string) ([]discovery.Candidate, error)
+	// ScanWait is how long the wizard's printer page waits for a search before it shows "Searching…"
+	// (0 = 700 ms; tests set it longer so the page always has the result).
+	ScanWait time.Duration
 
 	mu          sync.Mutex // guards cfg, flash, jobs, seen
 	cfg         *config.Config

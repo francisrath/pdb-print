@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1153,5 +1154,51 @@ func TestPairLoopbackSetupStartResetsDraft(t *testing.T) {
 				t.Errorf("reset %v, want %v", reset, tc.reset)
 			}
 		})
+	}
+}
+
+// A slow search shows "Searching…" at once and reloads until the result is in; a repeated GET while
+// it runs doesn't start another.
+func TestPrinterSearchInBackground(t *testing.T) {
+	h := newHarness(t)
+	h.srv.ScanWait = 10 * time.Millisecond
+	release := make(chan struct{})
+	var calls atomic.Int32
+	h.srv.Discover = func(ctx context.Context, ip string) ([]discovery.Candidate, error) {
+		if ip != "" { // "Look there" while the search runs
+			return []discovery.Candidate{{Kind: "tcp", Host: ip, Port: 9100}}, nil
+		}
+		calls.Add(1)
+		<-release
+		return []discovery.Candidate{fakeQLCandidate(t, h)}, nil
+	}
+	wantRedirect(t, h.post("/setup/partdb", url.Values{"base_url": {h.partdb.URL}, "token": {"tcp_test"}}), "/setup/printer")
+	for range 2 {
+		body := h.do("GET", "/setup/printer", nil).Body.String()
+		if !strings.Contains(body, "Searching for printers") || !strings.Contains(body, `http-equiv="refresh" content="1; url=/setup/printer"`) || strings.Contains(body, "QL-810W") {
+			t.Fatalf("while searching: %s", body)
+		}
+	}
+	wantRedirect(t, h.post("/setup/printer/probe", url.Values{"ip": {"10.20.30.40"}}), "/setup/printer")
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		body := h.do("GET", "/setup/printer", nil).Body.String()
+		if strings.Contains(body, "QL-810W") {
+			if !strings.Contains(body, "10.20.30.40") {
+				t.Errorf("the printer added by address during the search is gone: %s", body)
+			}
+			if strings.Contains(body, "http-equiv") {
+				t.Errorf("result page still reloads itself")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("search result never shown: %s", body)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d searches, want 1", n)
 	}
 }
