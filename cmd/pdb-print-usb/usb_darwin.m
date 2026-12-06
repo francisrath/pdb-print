@@ -33,25 +33,6 @@ static NSString *strProp(io_service_t s, CFStringRef key) {
 	return out;
 }
 
-// isPrinter: a USB device with a raster printer-class interface (class 7, protocol 1 or 2) among its
-// settings. UsbDeviceSignature lists every interface class/subclass/protocol of the device whatever setting
-// is current: macOS's own queue leaves interfaces on IPP over USB (protocol 4) while it prints. Layout (seen
-// 2026-11-27): idVendor, idProduct (2 bytes each), the serial number's text if there is one, the device's
-// class triple, then one triple per interface. So walk the triples from the end; serial text is printable
-// and never reads as class 7, subclass 1.
-static int isPrinter(io_service_t dev) {
-	CFTypeRef v = IORegistryEntryCreateCFProperty(dev, CFSTR("UsbDeviceSignature"), NULL, 0);
-	int found = 0;
-	if (v && CFGetTypeID(v) == CFDataGetTypeID()) {
-		const uint8_t *b = CFDataGetBytePtr(v);
-		for (CFIndex i = CFDataGetLength(v) - 3; !found && i >= 4; i -= 3) {
-			found = b[i] == 7 && b[i + 1] == 1 && (b[i + 2] == 1 || b[i + 2] == 2);
-		}
-	}
-	if (v) CFRelease(v);
-	return found;
-}
-
 // oneField makes printer-supplied text safe for a tab-separated line.
 static NSString *oneField(NSString *s) {
 	return [[s componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"\t\r\n"]] componentsJoinedByString:@" "];
@@ -121,7 +102,7 @@ static IOUSBHostInterface *openRaster(io_service_t dev, int *busy, NSError **err
 	return found;
 }
 
-char *usbList(int withIDs) {
+char *usbDevices(void) {
 	@autoreleasepool {
 		NSMutableString *out = [NSMutableString string];
 		io_iterator_t it = 0;
@@ -129,25 +110,40 @@ char *usbList(int withIDs) {
 			return strdup("");
 		io_service_t s;
 		while ((s = IOIteratorNext(it))) {
-			if (isPrinter(s)) {
-				uint64_t id = 0;
-				IORegistryEntryGetRegistryEntryID(s, &id);
-				NSString *ieee = @"";
-				if (withIDs) {
-					int busy = 0;
-					IOUSBHostInterface *iface = openRaster(s, &busy, nil); // busy (macOS's queue printing): no ID
-					if (iface) {
-						ieee = deviceID(iface);
-						[iface destroy];
-					}
-				}
-				[out appendFormat:@"%#llx\t%d\t%d\t%@\t%@\n", id, intProp(s, CFSTR("idVendor")),
-					intProp(s, CFSTR("idProduct")), oneField(strProp(s, CFSTR("USB Serial Number"))), oneField(ieee)];
+			uint64_t id = 0;
+			IORegistryEntryGetRegistryEntryID(s, &id);
+			[out appendFormat:@"%#llx\t", id];
+			CFTypeRef v = IORegistryEntryCreateCFProperty(s, CFSTR("UsbDeviceSignature"), NULL, 0);
+			if (v && CFGetTypeID(v) == CFDataGetTypeID()) {
+				const uint8_t *b = CFDataGetBytePtr(v);
+				for (CFIndex i = 0; i < CFDataGetLength(v); i++) [out appendFormat:@"%02x", b[i]];
 			}
+			if (v) CFRelease(v);
+			[out appendString:@"\n"];
 			IOObjectRelease(s);
 		}
 		IOObjectRelease(it);
 		return strdup(out.UTF8String);
+	}
+}
+
+char *usbDescribe(uint64_t entryID, int withID) {
+	@autoreleasepool {
+		io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(entryID));
+		if (!s) return NULL;
+		NSString *ieee = @"";
+		if (withID) {
+			int busy = 0;
+			IOUSBHostInterface *iface = openRaster(s, &busy, nil); // busy (macOS's queue printing): no ID
+			if (iface) {
+				ieee = deviceID(iface);
+				[iface destroy];
+			}
+		}
+		NSString *line = [NSString stringWithFormat:@"%d\t%d\t%@\t%@", intProp(s, CFSTR("idVendor")),
+			intProp(s, CFSTR("idProduct")), oneField(strProp(s, CFSTR("USB Serial Number"))), oneField(ieee)];
+		IOObjectRelease(s);
+		return strdup(line.UTF8String);
 	}
 }
 

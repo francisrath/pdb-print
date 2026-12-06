@@ -7,6 +7,8 @@
 //
 //	pdb-print-usb              bridge mode: frames on stdin/stdout, logs on stderr
 //	pdb-print-usb list [--ids] one JSON object per USB printer; --ids opens each for its IEEE 1284 ID
+//	pdb-print-usb signatures   every USB device's UsbDeviceSignature in hex, and whether it counts as a printer
+//	                           (for device reports and the blebridge.IsPrinterSignature tests)
 package main
 
 /*
@@ -18,6 +20,7 @@ package main
 import "C"
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -57,8 +60,10 @@ func main() {
 		if err = fs.Parse(os.Args[2:]); err == nil {
 			err = list(*ids)
 		}
+	case len(os.Args) == 2 && os.Args[1] == "signatures":
+		err = signatures()
 	case len(os.Args) > 1:
-		fmt.Fprintln(os.Stderr, "usage: pdb-print-usb [list [--ids]]")
+		fmt.Fprintln(os.Stderr, "usage: pdb-print-usb [list [--ids] | signatures]")
 		os.Exit(2)
 	default:
 		err = serve()
@@ -69,19 +74,56 @@ func main() {
 	}
 }
 
-func list(ids bool) error {
-	c := C.usbList(boolInt(ids))
+// usbDevice is one line of usbDevices: a USB device and its UsbDeviceSignature.
+type usbDevice struct {
+	id  uint64
+	sig []byte
+}
+
+func devices() []usbDevice {
+	c := C.usbDevices()
 	defer C.free(unsafe.Pointer(c))
-	enc := json.NewEncoder(os.Stdout)
+	var out []usbDevice
 	for _, line := range strings.Split(strings.TrimRight(C.GoString(c), "\n"), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 5 {
+		idText, sigHex, ok := strings.Cut(line, "\t")
+		id, err := strconv.ParseUint(idText, 0, 64)
+		if !ok || err != nil {
 			continue
 		}
-		vid, _ := strconv.Atoi(f[1])
-		pid, _ := strconv.Atoi(f[2])
-		p := blebridge.USBPrinter{Device: "iokit:" + f[0], USBID: fmt.Sprintf("%04x:%04x", vid, pid), Serial: f[3], IEEE1284: f[4]}
+		sig, _ := hex.DecodeString(sigHex)
+		out = append(out, usbDevice{id, sig})
+	}
+	return out
+}
+
+func list(ids bool) error {
+	enc := json.NewEncoder(os.Stdout)
+	for _, d := range devices() {
+		if !blebridge.IsPrinterSignature(d.sig) {
+			continue
+		}
+		c := C.usbDescribe(C.uint64_t(d.id), boolInt(ids))
+		if c == nil { // unplugged since the listing
+			continue
+		}
+		f := strings.Split(C.GoString(c), "\t")
+		C.free(unsafe.Pointer(c))
+		if len(f) != 4 {
+			continue
+		}
+		vid, _ := strconv.Atoi(f[0])
+		pid, _ := strconv.Atoi(f[1])
+		p := blebridge.USBPrinter{Device: fmt.Sprintf("iokit:%#x", d.id), USBID: fmt.Sprintf("%04x:%04x", vid, pid), Serial: f[2], IEEE1284: f[3]}
 		if err := enc.Encode(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func signatures() error {
+	for _, d := range devices() {
+		if _, err := fmt.Printf("iokit:%#x\t%x\tprinter=%v\n", d.id, d.sig, blebridge.IsPrinterSignature(d.sig)); err != nil {
 			return err
 		}
 	}

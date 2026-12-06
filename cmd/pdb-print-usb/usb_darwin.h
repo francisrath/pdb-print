@@ -1,9 +1,11 @@
 #include <stdint.h>
 
-// Lines "device\tvid\tpid\tserial\tieee1284\n" for every USB printer with a raster printer-class interface
-// (class 7, protocol 1 or 2); device is the USB device's registry entry id; the IEEE 1284 ID only when
-// withIDs. Free with free().
-char *usbList(int withIDs);
+// Lines "device\tsignature\n" for every USB device: its registry entry id and its UsbDeviceSignature in hex
+// (pdb-print-usb picks the printers with blebridge.IsPrinterSignature). Free with free().
+char *usbDevices(void);
+// "vid\tpid\tserial\tieee1284" for the USB device with that registry entry id; the IEEE 1284 ID only when
+// withID (that opens the printer). NULL when the device is gone. Free with free().
+char *usbDescribe(uint64_t entryID, int withID);
 // Opens the raster printer interface of the USB device with that registry entry id; NULL with *err set (free it) when it can't.
 void *usbOpen(uint64_t entryID, char **err);
 // Returns 0, or -1 with *err set.

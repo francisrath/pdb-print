@@ -437,7 +437,8 @@ e.g. the QL-810W) in that protocol, where the printer ignores raster data: a job
 with a printer-class interface (`iokit:0x…` registry ids of the devices), and a job runs the helper in bridge mode with the same `internal/blebridge`
 protocol (Kind `usb`), through the Bluetooth helper's client. It is a helper of its own because the Bluetooth
 library asks for Bluetooth permission whenever its process starts. A printer is a USB device whose
-`UsbDeviceSignature` (every interface class of the device) includes a raster printer class (7/1/1 or 7/1/2);
+`UsbDeviceSignature` (every interface class of the device) includes a raster printer class (7/1/1 or 7/1/2),
+checked in Go (`blebridge.IsPrinterSignature`, table-tested; `pdb-print-usb signatures` prints the raw bytes);
 the helper opens that interface at job time. macOS's own driverless queue (IPP over USB, the QL-810W's
 alternate setting 7/1/4) holds the interface for up to ~10 s after its jobs and leaves it on the IPP setting
 meanwhile: the helper counts both as busy and retries for 15 s, then
