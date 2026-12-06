@@ -170,7 +170,13 @@ void *usbOpen(uint64_t entryID, char **err) {
 			if ((ep->bmAttributes & 3) != 2) continue; // bulk only
 			IOUSBHostPipe *p = [iface copyPipeWithAddress:ep->bEndpointAddress error:&e];
 			if (ep->bEndpointAddress & 0x80) {
-				if (!dev.inPipe) dev.inPipe = p;
+				if (dev.inPipe) continue;
+				if (!p) { // an IN endpoint that won't open is an error, not "no read-back"
+					[iface destroy];
+					*err = dupErr(@"the printer's bulk IN endpoint cannot be opened", e);
+					return NULL;
+				}
+				dev.inPipe = p;
 			} else if (!dev.outPipe) {
 				dev.outPipe = p;
 			}
