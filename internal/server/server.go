@@ -1108,7 +1108,10 @@ func (s *Server) handoff(w http.ResponseWriter, r *http.Request) {
 		v.Err = fmt.Sprintf("No printer is set up for label profile %d. Add a route in the pdb-print UI.", profile)
 		return
 	}
-	v.What = fmt.Sprintf("%s %s · %s", typ, ids, rt.Name)
+	v.What = fmt.Sprintf("%s %s", typ, ids)
+	if rt.Name != "" { // the only-printer fallback has no profile name
+		v.What += " · " + rt.Name
+	}
 	v.Printer = rt.Printer
 
 	if r.Method == http.MethodGet {
