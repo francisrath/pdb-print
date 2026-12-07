@@ -438,9 +438,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	}
 	if in != nil {
 		data["Instance"] = in
-		if in.PairingKey != "" {
-			// Part-DB's print button setup (docs/usage/labels.md there); the fragment never reaches Part-DB's server
-			data["ConnectURL"] = strings.TrimSuffix(in.BaseURL, "/") + "/label/agent#url=" + url.QueryEscape("http://"+s.Addr) + "&key=" + in.PairingKey
+		if u := s.connectURL(in); u != "" {
+			data["ConnectURL"] = u
 		}
 		if full, err := cfg.Instance(in.ID); err != nil {
 			data["TokenErr"] = err.Error()
@@ -587,6 +586,15 @@ func (s *Server) saveInstance(w http.ResponseWriter, r *http.Request) {
 		s.instanceSaved(id)
 	}
 	s.redirect(w, r, "Connected to Part-DB"+warn, err)
+}
+
+// connectURL is the link that connects Part-DB's Print button (Part-DB#1626) in this browser to
+// this agent, or "" before the instance has a pairing key. The fragment never reaches Part-DB's server.
+func (s *Server) connectURL(in *config.Instance) string {
+	if in == nil || in.PairingKey == "" {
+		return ""
+	}
+	return strings.TrimSuffix(in.BaseURL, "/") + "/label/agent#url=" + url.QueryEscape("http://"+s.Addr) + "&key=" + in.PairingKey
 }
 
 // putInstance stores the first Part-DB instance's URL and token (in the OS keychain when there

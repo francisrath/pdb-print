@@ -710,7 +710,11 @@ func (s *Server) setupDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.config()
-	s.setupPage(w, r, "setup-done", 5, map[string]any{"TelemetryOn": cfg.Telemetry == nil || *cfg.Telemetry})
+	data := map[string]any{"TelemetryOn": cfg.Telemetry == nil || *cfg.Telemetry}
+	if len(cfg.Instances) > 0 {
+		data["ConnectURL"] = s.connectURL(&cfg.Instances[0])
+	}
+	s.setupPage(w, r, "setup-done", 5, data)
 }
 
 func (s *Server) setupDonePost(w http.ResponseWriter, r *http.Request) {
