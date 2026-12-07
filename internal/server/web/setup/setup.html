@@ -169,7 +169,7 @@ You can still set up the printer.</p>{{end}}
 {{$last := index .D.Saved (sub (len .D.Saved) 1)}}
 {{if .D.NoAgentAPI}}
 <p>“{{$last}}” is set up.</p>
-{{if and .Local .ConnectURL}}<p>To print from Part-DB's Print button, connect it to this agent once in this browser:
+{{if and .SameMachine .ConnectURL}}<p>To print from Part-DB's Print button, connect it to this agent once in this browser:
 <a href="{{.ConnectURL}}" target="_blank" rel="noopener">Connect Part-DB's print button</a>. An admin turns the button on
 first in Part-DB under System → System settings → Misc → Local print agent.</p>{{end}}
 <p class="muted">This Part-DB can't send print jobs to a print server itself yet (for example from a phone); once it can,
