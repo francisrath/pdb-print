@@ -211,11 +211,11 @@ storage-location page in Part-DB, clicking it opens a small window that prints t
 signs each request with a per-install key, so other websites can't print through the agent without a
 click. Part-DB may run anywhere: the agent fetches the label from Part-DB itself.
 
-A proposed Part-DB change adds a Print button and printer icons to Part-DB itself (draft, see
-[#1625](https://github.com/Part-DB/Part-DB-server/issues/1625)). With such a Part-DB, an admin first switches
-the feature on (it is off by default): System → Settings → Misc → Print agent → "Enable print agent". Then click
-"Connect Part-DB's print button to this agent" in the UI once; the button then works like the bookmarklet. If
-that link opens a "404 Not Found" page in Part-DB, the setting is still off.
+Part-DB itself has a Print button and printer icons since
+[#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) (merged 2026-12-07, in the next Part-DB release).
+An admin first switches the feature on (it is off by default): System → Settings → Misc → Local print agent →
+"Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
+then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
 
 **Experimental:** with a Part-DB that has the proposed print job API (not in upstream Part-DB yet; the API may
 still change), `serve` also fetches print jobs from Part-DB: it reports
