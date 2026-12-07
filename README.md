@@ -206,7 +206,7 @@ and saves the result as `offset_mm`.
 <p align="center"><img src="docs/images/web-ui.png" width="700" alt="The pdb-print web UI: Part-DB connected with a read-only token; three printers (a Brother QL-810W and a Zebra GK420d on the network, both OK with their media, and a Niimbot B21S on a serial port that is not plugged in), each with a Test print button; two label profiles mapped to printers, each with a bookmarklet to drag to the bookmarks bar"></p>
 
 In the web UI (`pdb-print serve`, `http://127.0.0.1:8631`): connect Part-DB, add printers, map label
-profiles to printers, then drag the generated bookmarklet to your bookmarks bar. On a part or
+profiles to printers (with a single printer every profile goes to it), then drag the generated bookmarklet to your bookmarks bar. On a part or
 storage-location page in Part-DB, clicking it opens a small window that prints the label. The bookmarklet
 signs each request with a per-install key, so other websites can't print through the agent without a
 click. Part-DB may run anywhere: the agent fetches the label from Part-DB itself.
@@ -239,7 +239,7 @@ pdb-print report                                          # a file for a GitHub 
 ```
 
 `--printer` may be left out of `print --profile` when the config maps that profile to a printer (the web
-UI does). Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
+UI does), or when only one printer is set up. Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
 `pdb-print` with no command lists every command and flag.
 
 The config (YAML) is `<OS config dir>/pdb-print/config.yaml` (the Debian package uses

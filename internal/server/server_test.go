@@ -271,8 +271,9 @@ func TestSetupRouteAndHandoff(t *testing.T) {
 	if body := h.do("GET", "/v1/handoff?"+strings.Replace(q.Encode(), "127.0.0.1", "evil.example", 1), nil).Body.String(); !strings.Contains(body, "not a configured Part-DB instance") {
 		t.Errorf("foreign src:\n%s", body)
 	}
-	if body := h.do("GET", "/v1/handoff?src="+url.QueryEscape(h.partdb.URL)+"&type=part&ids=32&profile=9", nil).Body.String(); !strings.Contains(body, "No printer is set up") {
-		t.Errorf("unrouted profile:\n%s", body)
+	// one printer: a profile without a route goes to it (unsigned here, so it asks first)
+	if body := h.do("GET", "/v1/handoff?src="+url.QueryEscape(h.partdb.URL)+"&type=part&ids=32&profile=9", nil).Body.String(); !strings.Contains(body, "Print this label?") {
+		t.Errorf("unrouted profile with one printer:\n%s", body)
 	}
 
 	// the confirm button posts back with the CSRF token and prints
