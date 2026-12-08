@@ -710,7 +710,13 @@ func (s *Server) setupDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.config()
-	s.setupPage(w, r, "setup-done", 5, map[string]any{"TelemetryOn": cfg.Telemetry == nil || *cfg.Telemetry})
+	// the connect link points this browser at the loopback agent: offer it to any browser on this
+	// machine (also a paired one under PairLoopback), never to one on the LAN
+	data := map[string]any{"TelemetryOn": cfg.Telemetry == nil || *cfg.Telemetry, "SameMachine": session(r) == s.local || loopbackRemote(r)}
+	if len(cfg.Instances) > 0 {
+		data["ConnectURL"] = s.connectURL(&cfg.Instances[0])
+	}
+	s.setupPage(w, r, "setup-done", 5, data)
 }
 
 func (s *Server) setupDonePost(w http.ResponseWriter, r *http.Request) {

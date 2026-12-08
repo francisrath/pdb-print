@@ -609,7 +609,8 @@ ships only as a Docker image.
   `agent_id`. A printer's identity upstream is (agent, printer id).
 * The Part-DB side picks the printer: the job's printer, else the profile's default printer (an id; each
   user's own agent reporting it wins, then shared agents), else the picker.
-* Locally, `routes` map a label profile to a printer for the bookmarklet and the CLI.
+* Locally, `routes` map a label profile to a printer for the bookmarklet, Part-DB's Print button and the CLI. With no
+  route and only one printer, every profile goes to that printer.
 
 ---
 
