@@ -240,7 +240,7 @@ func answerError(resp *http.Response, data []byte) error {
 	if s, err := strconv.Atoi(ra); err == nil && s > 0 {
 		e.RetryAfter = time.Duration(s) * time.Second
 	} else if t, err := http.ParseTime(ra); err == nil && time.Until(t) > 0 {
-		e.RetryAfter = time.Until(t).Round(time.Second)
+		e.RetryAfter = time.Until(t)
 	}
 	var p struct {
 		Type   string `json:"type"`
