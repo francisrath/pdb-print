@@ -463,6 +463,14 @@ func TestReportRetriesAreBounded(t *testing.T) {
 	if len(l.unreported) != 0 || len(f.log()) != 3 {
 		t.Errorf("unreported %+v, calls %q", l.unreported, f.log())
 	}
+	// shutting down: nothing is sent, everything is kept
+	l.unreported = []outcome{{id: "3", ok: true}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l.retryReports(ctx)
+	if len(l.unreported) != 1 || len(f.log()) != 3 {
+		t.Errorf("after cancel: unreported %+v, calls %q", l.unreported, f.log())
+	}
 }
 
 // The bundle refuses reasons over 1000 characters; a long error is cut.

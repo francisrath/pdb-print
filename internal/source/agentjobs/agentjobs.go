@@ -305,7 +305,7 @@ func (l *Loop) report(ctx context.Context, o outcome) {
 
 // send acknowledges or rejects. A message or client that is gone counts as done: there is nobody to tell.
 func (l *Loop) send(ctx context.Context, o outcome) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 	var err error
 	if o.ok {
@@ -328,13 +328,15 @@ func (l *Loop) noteRetryAfter(err error) {
 	}
 }
 
-// retryReports sends the acks and rejects Part-DB hasn't taken yet. It stops at the first failure (or on
-// shutdown) and keeps the rest, so a Part-DB that doesn't answer holds up a round by one timeout at most.
+// retryReports sends the acks and rejects Part-DB hasn't taken yet, within one shared timeout. It stops at
+// the first failure, on shutdown or when the time is up, and keeps the rest for the next round.
 // They are kept in memory only: after a restart such a message is delivered again and printed again.
 func (l *Loop) retryReports(ctx context.Context) {
-	if l.clock().Before(l.reportAfter) {
+	if l.clock().Before(l.reportAfter) || len(l.unreported) == 0 {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
 	for len(l.unreported) > 0 && ctx.Err() == nil {
 		o := l.unreported[0]
 		if err := l.send(ctx, o); err != nil {
@@ -369,6 +371,8 @@ func (l *Loop) HandOver(next *Loop) {
 // ones that still fail (logged). For a loop replaced by one for another Part-DB; call it only after Run
 // has returned.
 func (l *Loop) FlushReports(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+	defer cancel()
 	for _, o := range l.unreported {
 		if err := l.send(ctx, o); err != nil {
 			l.Log.Warn("print jobs: giving up reporting a result to the previous Part-DB", "message", o.id, "err", err)
