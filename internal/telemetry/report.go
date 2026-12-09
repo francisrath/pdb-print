@@ -34,7 +34,7 @@ type Report struct {
 	Board     string `json:"board"`      // "Raspberry Pi 2 Model B", else ""
 	Install   string `json:"install"`    // deb | brew | docker | zip | archive
 	Renderer  string `json:"renderer"`   // pdfium | pdftoppm
-	// AgentAPI: a connected Part-DB has the print agent API (print jobs from Part-DB).
+	// AgentAPI: a connected Part-DB accepted the agent as a Remote Messenger client (print jobs from Part-DB).
 	AgentAPI bool `json:"agent_api"`
 	// Models and Transports count the configured printers by device-database model and by
 	// connection kind; ModelsUnknown counts printers whose model isn't in the database.

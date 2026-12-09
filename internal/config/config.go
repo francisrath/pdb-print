@@ -31,7 +31,7 @@ type Config struct {
 	// is slow; PDFium elsewhere) | on (pdftoppm from PATH everywhere) | off | a path.
 	// PDB_PRINT_PDFTOPPM overrides it.
 	Pdftoppm string `yaml:"pdftoppm,omitempty"`
-	// AgentID identifies this agent to Part-DB's print job API (a random UUID, generated once).
+	// AgentID identifies this agent to Part-DB as a Remote Messenger client (a random UUID, generated once).
 	AgentID string `yaml:"agent_id,omitempty"`
 	// UpdateCheck: false stops the daily look at GitHub for a newer release (default on; the web UI
 	// and the log say when one is out).

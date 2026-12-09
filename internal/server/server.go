@@ -909,7 +909,7 @@ func (s *Server) PrintFile(ctx context.Context, source, printerID, path string) 
 	return err
 }
 
-// EnsureAgentID returns the agent id for Part-DB's print job API, generating and saving it on first use.
+// EnsureAgentID returns the agent id (its Remote Messenger client UUID), generating and saving it on first use.
 func (s *Server) EnsureAgentID() (string, error) {
 	if id := s.config().AgentID; id != "" {
 		return id, nil
@@ -944,28 +944,37 @@ func (s *Server) AgentPrinters() []partdb.AgentPrinter {
 	return out
 }
 
-// PrintJob prints a print job from Part-DB's job API on the printer the job names.
-func (s *Server) PrintJob(ctx context.Context, instanceID string, job partdb.Job) (string, error) {
-	pl := job.Payload
-	what := fmt.Sprintf("%s %s · profile %d", pl.ElementType, pl.ElementIDs, pl.ProfileID)
+// PrintLabels prints a print_labels message from Part-DB on the printer it names, or, if it names none,
+// on the printer routed for its profile (the only printer if there are no routes).
+func (s *Server) PrintLabels(ctx context.Context, instanceID string, job partdb.PrintLabels) (partdb.PrintResult, error) {
+	if job.Printer == "" {
+		r, ok := s.config().Route(instanceID, job.ProfileID)
+		if !ok {
+			err := fmt.Errorf("the job names no printer and no printer is set up for label profile %d", job.ProfileID)
+			s.finish("Part-DB job", fmt.Sprintf("profile %d", job.ProfileID), "", nil, err)
+			return partdb.PrintResult{}, err
+		}
+		job.Printer = r.Printer
+	}
+	what := fmt.Sprintf("%s %s · profile %d", defaultStr(job.ElementType, "labels"), job.ElementIDs, job.ProfileID)
 	p, err := s.printer(job.Printer)
 	if err != nil {
 		s.finish("Part-DB job", what, job.Printer, nil, err)
-		return "", err
+		return partdb.PrintResult{}, err
 	}
 	var res *printing.Result
 	in, err := s.config().Instance(instanceID)
 	if err == nil {
 		var pdf []byte
-		if pdf, err = partdb.FromInstance(in).GenerateLabels(ctx, pl.ProfileID, pl.ElementIDs, pl.ElementType); err == nil {
+		if pdf, err = partdb.FromInstance(in).GenerateLabels(ctx, job.ProfileID, job.ElementIDs, job.ElementType); err == nil {
 			res, err = s.Svc.Print(ctx, p, "", printing.PDF(pdf))
 		}
 	}
 	s.finish("Part-DB job", what, p.ID, res, err)
 	if err != nil {
-		return "", err
+		return partdb.PrintResult{}, err
 	}
-	return resultText(res), nil
+	return partdb.PrintResult{Printer: p.ID, Pages: res.Pages, Message: resultText(res)}, nil
 }
 
 func defaultStr(s, def string) string {

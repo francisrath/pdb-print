@@ -43,7 +43,7 @@ type Sender struct {
 	Version  string
 	Config   func() *config.Config
 	Renderer func() string // pdfium | pdftoppm
-	AgentAPI func() bool   // a connected Part-DB has the print agent API
+	AgentAPI func() bool   // a connected Part-DB accepted the agent as a Remote Messenger client
 	Endpoint string        // "" = Endpoint
 	Client   *http.Client  // nil = 15 s timeout
 	Log      *slog.Logger  // nil = none

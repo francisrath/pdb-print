@@ -1,5 +1,6 @@
-// Package agentjobs fetches print jobs from Part-DB's print agent API (architecture §4.2):
-// heartbeat with our printers, list pending jobs, claim one, print it, report the result.
+// Package agentjobs receives print jobs that Part-DB sends to this agent through the Remote Messenger
+// bundle (architecture §4.2): register with our printers, fetch messages (long poll), print them, and
+// acknowledge or reject each one.
 package agentjobs
 
 import (
@@ -7,235 +8,345 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync/atomic"
 	"time"
 
 	"github.com/francisrath/pdb-print/internal/partdb"
+	"github.com/francisrath/pdb-print/internal/printing"
+	"github.com/francisrath/pdb-print/internal/remotemessenger"
 )
 
 const (
-	defaultPoll  = 30 * time.Second
-	minPoll      = 5 * time.Second
-	maxPoll      = 10 * time.Minute
-	livePoll     = time.Minute     // while push works, heartbeats only keep us shown online (Part-DB: 2 minutes)
-	noAPIRetry   = 5 * time.Minute // a 404: Part-DB without the agent API, or a proxy while Part-DB restarts
-	printTimeout = 2 * time.Minute // a claimed job finishes even during shutdown, like the HTTP server's prints
+	retryWait     = 30 * time.Second // after a network or server error
+	noAPIRetry    = 5 * time.Minute  // a 404: Part-DB without Remote Messenger, or a proxy while Part-DB restarts
+	authRetry     = 5 * time.Minute  // token rejected or not allowed: asking again soon won't change that
+	protocolRetry = time.Hour        // Part-DB speaks another protocol version: pdb-print needs an update
+	maxLongPoll   = 45 * time.Second // the Part-DB client's HTTP timeout is 60 s
+	minRound      = time.Second      // an empty fetch that answered at once doesn't start the next one at once
+	printTimeout  = 2 * time.Minute  // a fetched job finishes even during shutdown, like the HTTP server's prints
+	reportTimeout = 30 * time.Second
+	rememberIDs   = 1000 // handled message ids kept against redelivery
 )
 
+// Loop fetches print jobs from one Part-DB.
 type Loop struct {
-	Client        *partdb.Client
-	AgentID       string // stable UUID, so Part-DB keeps our jobs when the token changes
+	Client        *remotemessenger.Client
 	Name, Version string
 	Printers      func() []partdb.AgentPrinter
-	// Print prints a claimed print job and returns a short result for Part-DB's job list.
-	Print func(ctx context.Context, job partdb.Job) (string, error)
-	// Paused (pdb-print updating itself): pending jobs aren't claimed, so they wait; nil = never.
+	// Print prints a print_labels message and returns what to acknowledge it with.
+	Print func(ctx context.Context, job partdb.PrintLabels) (partdb.PrintResult, error)
+	// Paused (pdb-print updating itself): no messages are fetched, so they wait in Part-DB; nil = never.
 	Paused func() bool
 	Log    *slog.Logger
 
-	noAPILogged bool
-	apiSeen     atomic.Bool     // a heartbeat got through: this Part-DB has the agent API
-	unreported  []report        // results Part-DB didn't accept yet; retried every round
-	offer       *partdb.Mercure // push subscription from the last heartbeat, nil without push
-	pushFailing bool            // the last subscription failed; logged once until one works again
-	live        bool            // a push subscription is running (set by Run before each round)
-	pollSeconds int             // Part-DB's poll interval from the last heartbeat
-
-	minSubscription time.Duration // a subscription ending sooner counts as failed (tests shorten it; default minPoll)
+	connected     atomic.Bool                          // a registration got through: this Part-DB can send jobs
+	reg           *remotemessenger.Registered          // the last registration; nil = register before fetching
+	nextHeartbeat time.Time                            // when to register again (with fresh printer states)
+	noAPILogged   bool                                 // logged that Part-DB has no Remote Messenger
+	waitLogged    bool                                 // logged that the client waits for approval
+	handled       map[string]outcome                   // by message id, so a redelivered message isn't printed twice
+	order         []string                             // handled ids, oldest first
+	unreported    []outcome                            // acks and rejects Part-DB didn't take yet; retried every round
+	now           func() time.Time                     // tests
+	sleep         func(context.Context, time.Duration) // tests
 }
 
-type report struct {
-	id      int
-	ok      bool
-	message string
+// outcome is how a message ended here: acknowledged with result, or rejected with reason.
+type outcome struct {
+	id     string
+	ok     bool
+	result partdb.PrintResult
+	reason string
 }
 
-// Run polls until ctx is done. If Part-DB offers a Mercure subscription, an event starts a round right away;
-// polling continues as the fallback.
+// Run fetches and prints until ctx is done.
 func (l *Loop) Run(ctx context.Context) error {
-	wake := make(chan struct{}, 1) // events; a burst collapses into one round
-	ended := make(chan bool, 1)    // the subscription ended; true if it lasted long enough to count as working
-	subscribed := false
-	for {
-		l.live = subscribed
-		wait := l.tick(ctx)
-		if l.offer != nil && !subscribed && ctx.Err() == nil {
-			subscribed = true
-			go l.subscribe(ctx, *l.offer, wake, ended)
+	for ctx.Err() == nil {
+		if wait := l.round(ctx); wait > 0 {
+			l.wait(ctx, wait)
 		}
-		timer := time.NewTimer(wait)
-	waiting:
-		for {
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
-				break waiting
-			case <-wake:
-				timer.Stop()
-				break waiting
-			case ok := <-ended:
-				subscribed = false
-				if ok {
-					// usually the token expired: fetch a new one and list the jobs we may have missed
-					timer.Stop()
-					break waiting
-				}
-				// the hub rejects us or is down: try again with the next regular poll, not in a tight loop,
-				// and don't sit out the longer wait we chose while push worked
-				timer.Reset(pollWait(l.pollSeconds, false))
-			}
-		}
+	}
+	return nil
+}
+
+func (l *Loop) wait(ctx context.Context, d time.Duration) {
+	if l.sleep != nil {
+		l.sleep(ctx, d)
+		return
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
 	}
 }
 
-// pollWait is how long to wait before the next round: Part-DB's interval within limits, and at least
-// livePoll while a push subscription runs.
-func pollWait(pollSeconds int, live bool) time.Duration {
-	wait := defaultPoll
-	if pollSeconds > 0 {
-		wait = min(max(time.Duration(pollSeconds)*time.Second, minPoll), maxPoll)
+func (l *Loop) clock() time.Time {
+	if l.now != nil {
+		return l.now()
 	}
-	if live {
-		wait = max(wait, livePoll)
-	}
-	return wait
+	return time.Now()
 }
 
-func (l *Loop) subscribe(ctx context.Context, m partdb.Mercure, wake chan<- struct{}, ended chan<- bool) {
-	start := time.Now()
-	err := l.Client.Subscribe(ctx, m, func() {
-		select {
-		case wake <- struct{}{}:
-		default:
+// HasAPI: a registration got through since the loop started (this Part-DB can send print jobs).
+func (l *Loop) HasAPI() bool { return l.connected.Load() }
+
+// round registers if needed, fetches once and handles what came; it returns how long to wait before
+// the next round.
+func (l *Loop) round(ctx context.Context) time.Duration {
+	if l.reg == nil || !l.clock().Before(l.nextHeartbeat) {
+		if wait, ok := l.register(ctx); !ok {
+			return wait
 		}
-	})
-	minLife := l.minSubscription
-	if minLife == 0 {
-		minLife = minPoll
 	}
-	ok := time.Since(start) >= minLife
-	ok = ok && err == nil
+	l.retryReports(ctx)
+	untilHeartbeat := l.nextHeartbeat.Sub(l.clock())
+	if !l.reg.Client.Approved || l.Paused != nil && l.Paused() {
+		return untilHeartbeat // keep sending heartbeats; nothing to fetch
+	}
+	long := min(time.Duration(l.reg.Fetch.LongPollMaxSeconds)*time.Second, untilHeartbeat, maxLongPoll)
+	start := l.clock()
+	// One message at a time: a fetched message is reserved, and one that waited behind others or behind
+	// a shutdown would only be redelivered after the reservation ran out.
+	msgs, err := l.Client.Fetch(ctx, max(long, 0), 1)
 	switch {
 	case ctx.Err() != nil:
-	case !ok && !l.pushFailing:
-		l.Log.Warn("print jobs: Mercure subscription failed; polling until it works again", "err", err)
-		l.pushFailing = true
-	case !ok:
-		l.Log.Debug("print jobs: Mercure subscription failed again", "err", err)
-	default:
-		l.pushFailing = false
+		return 0
+	case remotemessenger.IsProblem(err, remotemessenger.ClientNotFound):
+		l.reg = nil // removed in Part-DB meanwhile: register again
+		return 0
+	case remotemessenger.IsProblem(err, remotemessenger.ClientNotApproved):
+		l.reg.Client.Approved = false
+		l.logWaiting()
+		return untilHeartbeat
+	case err != nil:
+		return l.failed("fetch", err)
 	}
-	ended <- ok
+	for _, m := range msgs {
+		l.handle(ctx, m)
+	}
+	if len(msgs) > 0 {
+		return 0
+	}
+	if l.reg.Fetch.LongPollMaxSeconds <= 0 {
+		return min(time.Duration(max(l.reg.Fetch.SuggestedIntervalSeconds, 1))*time.Second, untilHeartbeat)
+	}
+	if l.clock().Sub(start) < minRound {
+		return minRound
+	}
+	return 0
 }
 
-// HasAPI: a heartbeat got through since the loop started (the Part-DB has the print agent API).
-func (l *Loop) HasAPI() bool { return l.apiSeen.Load() }
-
-// tick does one round and returns how long to wait before the next one.
-func (l *Loop) tick(ctx context.Context) time.Duration {
-	reply, err := l.Client.Heartbeat(ctx, l.AgentID, partdb.Heartbeat{Name: l.Name, Version: l.Version, Printers: l.Printers()})
-	poll := reply.PollSeconds
-	l.pollSeconds = poll
-	l.offer = reply.Mercure
+// register registers or updates this agent with its printers; false with the time to wait if it failed.
+func (l *Loop) register(ctx context.Context) (time.Duration, bool) {
+	reg, err := l.Client.Register(ctx, remotemessenger.Registration{
+		Name:         l.Name,
+		Software:     remotemessenger.Software{Name: "pdb-print", Version: l.Version},
+		Capabilities: []string{partdb.PrintLabelsType},
+		Metadata:     map[string]any{"printers": l.Printers()},
+	})
+	if err != nil {
+		l.reg = nil
+		if ctx.Err() != nil {
+			return 0, false
+		}
+		return l.failed("register", err), false
+	}
+	first := l.reg == nil
+	l.reg = reg
+	l.nextHeartbeat = l.clock().Add(time.Duration(max(reg.HeartbeatSeconds, 5)) * time.Second)
+	l.connected.Store(true)
+	if l.noAPILogged {
+		l.Log.Info("Part-DB can send print jobs now")
+		l.noAPILogged = false
+	}
 	switch {
-	case errors.Is(err, partdb.ErrNoAgentAPI):
+	case !reg.Client.Approved:
+		l.logWaiting()
+	case first || l.waitLogged:
+		l.Log.Info("receiving print jobs from Part-DB")
+		l.waitLogged = false
+	}
+	return 0, true
+}
+
+func (l *Loop) logWaiting() {
+	if !l.waitLogged {
+		l.Log.Info("Part-DB knows this agent but hasn't approved it yet; waiting for an administrator")
+		l.waitLogged = true
+	}
+}
+
+// failed logs a failed request and returns how long to wait before trying again.
+func (l *Loop) failed(op string, err error) time.Duration {
+	var e *remotemessenger.Error
+	errors.As(err, &e)
+	switch status := remotemessenger.StatusOf(err); {
+	case errors.Is(err, remotemessenger.ErrNoEndpoint):
+		l.reg = nil
 		if !l.noAPILogged {
-			l.Log.Info("Part-DB has no print agent API (or is restarting); checking again later", "retry", noAPIRetry)
+			l.Log.Info("Part-DB can't send print jobs to agents (no Remote Messenger, or it is restarting); checking again later", "retry", noAPIRetry)
 			l.noAPILogged = true
 		}
 		return noAPIRetry
-	case err != nil:
-		if ctx.Err() == nil {
-			l.Log.Warn("print jobs: heartbeat failed", "err", err)
-		}
-		return defaultPoll
+	case remotemessenger.IsProblem(err, remotemessenger.UnsupportedProtocol):
+		l.Log.Error("print jobs: Part-DB speaks another Remote Messenger protocol version; update pdb-print", "err", err)
+		return protocolRetry
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		l.Log.Warn("print jobs: Part-DB refused the token, or this user may not run a print agent", "op", op, "err", err, "retry", authRetry)
+		return authRetry
+	case e != nil && e.RetryAfter > 0:
+		l.Log.Warn("print jobs: Part-DB asked to wait", "op", op, "err", err, "retry", e.RetryAfter)
+		return e.RetryAfter
 	}
-	l.apiSeen.Store(true)
-	if l.noAPILogged {
-		l.Log.Info("Part-DB print agent API available; fetching print jobs")
-		l.noAPILogged = false
-	}
-	wait := pollWait(poll, l.live)
-	l.retryReports(ctx)
-	if reply.Pending != nil && *reply.Pending == 0 {
-		return wait
-	}
-
-	jobs, err := l.Client.PendingJobs(ctx, l.AgentID)
-	if err != nil {
-		l.Log.Warn("print jobs: listing failed", "err", err)
-		return wait
-	}
-	for _, job := range jobs {
-		if ctx.Err() != nil || l.Paused != nil && l.Paused() {
-			break // shutting down, or updating: leave the remaining jobs pending
-		}
-		l.handle(ctx, job)
-	}
-	return wait
+	l.Log.Warn("print jobs: request failed", "op", op, "err", err)
+	return retryWait
 }
 
-func (l *Loop) handle(ctx context.Context, job partdb.Job) {
-	// Claim right before printing, so a job is never claimed and left behind.
-	ok, err := l.Client.ClaimJob(ctx, job.ID)
-	if err != nil || !ok {
-		if err != nil {
-			l.Log.Warn("print jobs: claim failed", "job", job.ID, "err", err)
-		}
+// handle prints one message (or refuses it) and reports the outcome.
+func (l *Loop) handle(ctx context.Context, m remotemessenger.Message) {
+	if o, ok := l.handled[m.ID]; ok {
+		// delivered again: our ack or reject didn't arrive. Don't print twice; report again.
+		l.Log.Info("print job delivered again; already handled", "message", m.ID)
+		l.report(ctx, o)
 		return
 	}
-	// From here on the job is ours: finish it even if we're shutting down, or a printed label would be
-	// reported as failed and might get printed again.
+	o := outcome{id: m.ID}
+	var job partdb.PrintLabels
+	var err error
+	switch {
+	case m.Type != partdb.PrintLabelsType:
+		err = fmt.Errorf("pdb-print doesn't handle %q messages", m.Type)
+	case m.Expired(l.clock()):
+		err = errors.New("expired before it could be printed")
+	default:
+		job, err = partdb.ParsePrintLabels(m.Body)
+	}
+	// From here on the message is ours: finish it even if we're shutting down, or a printed label could be
+	// redelivered and printed again.
 	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), printTimeout)
 	defer cancel()
-	var result string
-	if job.Type == "print" {
-		result, err = l.Print(pctx, job)
-	} else {
-		err = fmt.Errorf("unsupported job type %q", job.Type)
+	if err == nil {
+		if l.Paused != nil && l.Paused() {
+			return // updating: leave it reserved; it is delivered again (to the new version) with the same id
+		}
+		stop := l.keepReserved(pctx, m.ID)
+		o.result, err = l.Print(pctx, job)
+		stop()
+		if errors.Is(err, printing.ErrUpdating) {
+			l.Log.Info("print job held back while pdb-print updates", "message", m.ID)
+			return
+		}
 	}
 	if err != nil {
-		l.Log.Error("print job failed", "job", job.ID, "err", err)
-		result = err.Error()
+		l.Log.Error("print job failed", "message", m.ID, "type", m.Type, "err", err)
+		o.reason = err.Error()
 	} else {
-		l.Log.Info("print job done", "job", job.ID, "result", result)
+		o.ok = true
+		l.Log.Info("print job done", "message", m.ID, "result", o.result.Message)
 	}
-	l.unreported = append(l.unreported, report{job.ID, err == nil, result})
-	l.retryReports(pctx) // report even when shutting down, so a printed job doesn't stay "claimed"
+	l.remember(o)
+	l.report(pctx, o)
 }
 
-// retryReports sends the results Part-DB hasn't accepted yet and keeps the ones that fail again.
-// ponytail: kept in memory only; after a restart Part-DB shows such a job as "unknown".
+// keepReserved extends the message's reservation while a print runs, so a slow print isn't delivered
+// again meanwhile. The returned func stops it.
+func (l *Loop) keepReserved(ctx context.Context, id string) (stop func()) {
+	every := time.Duration(max(l.reg.Fetch.RedeliverAfterSeconds, 2)) * time.Second / 2
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := l.Client.Extend(ctx, id); err != nil && ctx.Err() == nil {
+					l.Log.Warn("print jobs: couldn't extend the reservation", "message", id, "err", err)
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
+func (l *Loop) remember(o outcome) {
+	if l.handled == nil {
+		l.handled = map[string]outcome{}
+	}
+	l.handled[o.id] = o
+	l.order = append(l.order, o.id)
+	if len(l.order) > rememberIDs {
+		delete(l.handled, l.order[0])
+		l.order = l.order[1:]
+	}
+}
+
+// report acknowledges or rejects; what fails is retried with the next round.
+func (l *Loop) report(ctx context.Context, o outcome) {
+	if err := l.send(ctx, o); err != nil {
+		l.Log.Warn("print jobs: reporting the result failed, will retry", "message", o.id, "err", err)
+		for _, u := range l.unreported {
+			if u.id == o.id {
+				return
+			}
+		}
+		l.unreported = append(l.unreported, o)
+	}
+}
+
+// send acknowledges or rejects. A message or client that is gone counts as done: there is nobody to tell.
+func (l *Loop) send(ctx context.Context, o outcome) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+	defer cancel()
+	var err error
+	if o.ok {
+		err = l.Client.Ack(ctx, o.id, o.result)
+	} else {
+		// No retry: a label printed minutes later surprises more than a failed job the user can send again.
+		err = l.Client.Reject(ctx, o.id, o.reason, false)
+	}
+	if remotemessenger.IsProblem(err, remotemessenger.MessageNotFound) || remotemessenger.IsProblem(err, remotemessenger.ClientNotFound) {
+		return nil
+	}
+	return err
+}
+
+// retryReports sends the acks and rejects Part-DB hasn't taken yet and keeps the ones that fail again.
+// They are kept in memory only: after a restart such a message is delivered again and printed again.
 func (l *Loop) retryReports(ctx context.Context) {
-	var failed []report
-	for _, r := range l.unreported {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		err := l.Client.ReportJob(rctx, r.id, r.ok, r.message)
-		cancel()
-		if err != nil {
-			l.Log.Warn("print jobs: reporting the result failed, will retry", "job", r.id, "err", err)
-			failed = append(failed, r)
+	var failed []outcome
+	for _, o := range l.unreported {
+		if err := l.send(ctx, o); err != nil {
+			l.Log.Warn("print jobs: reporting the result failed, will retry", "message", o.id, "err", err)
+			failed = append(failed, o)
 		}
 	}
 	l.unreported = failed
 }
 
-// HandOver gives next the results l couldn't report to Part-DB yet (they are retried first).
-// Call it only after l.Run has returned.
+// HandOver gives next what l still has to report and the ids it handled, for a new token for the same
+// Part-DB. Call it only after l.Run has returned.
 func (l *Loop) HandOver(next *Loop) {
 	next.unreported = append(l.unreported, next.unreported...)
-	l.unreported = nil
+	for _, id := range l.order {
+		next.remember(l.handled[id])
+	}
+	l.unreported, l.handled, l.order = nil, nil, nil
 }
 
-// FlushReports tries once more to send the results Part-DB hasn't accepted yet, then drops the
-// ones that still fail (logged). For a loop replaced by one for another Part-DB; call it only
-// after Run has returned.
+// FlushReports tries once more to send the acks and rejects Part-DB hasn't taken yet, then drops the
+// ones that still fail (logged). For a loop replaced by one for another Part-DB; call it only after Run
+// has returned.
 func (l *Loop) FlushReports(ctx context.Context) {
 	l.retryReports(ctx)
-	for _, r := range l.unreported {
-		l.Log.Warn("print jobs: giving up reporting a result to the previous Part-DB", "job", r.id)
+	for _, o := range l.unreported {
+		l.Log.Warn("print jobs: giving up reporting a result to the previous Part-DB", "message", o.id)
 	}
 	l.unreported = nil
 }

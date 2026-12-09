@@ -680,7 +680,7 @@ func pairCmd(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-// agentJobs fetches print jobs from Part-DB instances that have a token (and the print agent API),
+// agentJobs fetches print jobs from Part-DB instances that have a token (and Remote Messenger),
 // one loop per instance.
 type agentJobs struct {
 	ctx  context.Context
@@ -763,9 +763,11 @@ func (j *agentJobs) start(in config.Instance) {
 	}
 	ctx, stop := context.WithCancel(j.ctx)
 	l := &jobLoop{stop: stop, done: make(chan struct{}), url: in.BaseURL, loop: &agentjobs.Loop{
-		Client: partdb.FromInstance(&in), AgentID: j.agentID, Name: j.name, Version: appVersion(),
+		Client: partdb.FromInstance(&in).RemoteMessenger(j.agentID), Name: j.name, Version: appVersion(),
 		Printers: j.srv.AgentPrinters, Log: j.log.With("instance", in.ID),
-		Print:  func(ctx context.Context, job partdb.Job) (string, error) { return j.srv.PrintJob(ctx, in.ID, job) },
+		Print: func(ctx context.Context, job partdb.PrintLabels) (partdb.PrintResult, error) {
+			return j.srv.PrintLabels(ctx, in.ID, job)
+		},
 		Paused: j.srv.Svc.Updating}}
 	j.loops[in.ID] = l
 	j.log.Info("fetching print jobs", "instance", in.ID, "url", in.BaseURL)
@@ -785,7 +787,7 @@ func (j *agentJobs) start(in config.Instance) {
 	}()
 }
 
-// hasAPI: a connected Part-DB answered with the print agent API.
+// hasAPI: a connected Part-DB accepted this agent as a Remote Messenger client.
 func (j *agentJobs) hasAPI() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
