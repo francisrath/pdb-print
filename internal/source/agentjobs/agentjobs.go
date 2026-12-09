@@ -27,6 +27,7 @@ const (
 	printTimeout  = 2 * time.Minute  // a fetched job finishes even during shutdown, like the HTTP server's prints
 	reportTimeout = 30 * time.Second
 	rememberIDs   = 1000 // handled message ids kept against redelivery
+	maxReason     = 1000 // characters; the bundle refuses longer reject reasons
 )
 
 // Loop fetches print jobs from one Part-DB.
@@ -40,7 +41,7 @@ type Loop struct {
 	Paused func() bool
 	Log    *slog.Logger
 
-	connected     atomic.Bool                          // a registration got through: this Part-DB can send jobs
+	connected     atomic.Bool                          // a registration got through (approved or not): this Part-DB has Remote Messenger
 	reg           *remotemessenger.Registered          // the last registration; nil = register before fetching
 	nextHeartbeat time.Time                            // when to register again (with fresh printer states)
 	noAPILogged   bool                                 // logged that Part-DB has no Remote Messenger
@@ -48,6 +49,7 @@ type Loop struct {
 	handled       map[string]outcome                   // by message id, so a redelivered message isn't printed twice
 	order         []string                             // handled ids, oldest first
 	unreported    []outcome                            // acks and rejects Part-DB didn't take yet; retried every round
+	reportAfter   time.Time                            // Part-DB asked (Retry-After) not to retry them before this
 	now           func() time.Time                     // tests
 	sleep         func(context.Context, time.Duration) // tests
 }
@@ -90,7 +92,7 @@ func (l *Loop) clock() time.Time {
 	return time.Now()
 }
 
-// HasAPI: a registration got through since the loop started (this Part-DB can send print jobs).
+// HasAPI: a registration got through since the loop started, approved or not (this Part-DB has Remote Messenger).
 func (l *Loop) HasAPI() bool { return l.connected.Load() }
 
 // round registers if needed, fetches once and handles what came; it returns how long to wait before
@@ -112,8 +114,8 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 	// a shutdown would only be redelivered after the reservation ran out.
 	msgs, err := l.Client.Fetch(ctx, max(long, 0), 1)
 	switch {
-	case ctx.Err() != nil:
-		return 0
+	case err != nil && ctx.Err() != nil:
+		return 0 // shutting down; a message that did arrive is handled below: it is reserved for us already
 	case remotemessenger.IsProblem(err, remotemessenger.ClientNotFound):
 		l.reg = nil // removed in Part-DB meanwhile: register again
 		return 0
@@ -131,7 +133,7 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 		return 0
 	}
 	if l.reg.Fetch.LongPollMaxSeconds <= 0 {
-		return min(time.Duration(max(l.reg.Fetch.SuggestedIntervalSeconds, 1))*time.Second, untilHeartbeat)
+		return max(min(time.Duration(max(l.reg.Fetch.SuggestedIntervalSeconds, 1))*time.Second, l.nextHeartbeat.Sub(l.clock())), 0)
 	}
 	if l.clock().Sub(start) < minRound {
 		return minRound
@@ -242,7 +244,7 @@ func (l *Loop) handle(ctx context.Context, m remotemessenger.Message) {
 	}
 	if err != nil {
 		l.Log.Error("print job failed", "message", m.ID, "type", m.Type, "err", err)
-		o.reason = err.Error()
+		o.reason = truncate(err.Error(), maxReason)
 	} else {
 		o.ok = true
 		l.Log.Info("print job done", "message", m.ID, "result", o.result.Message)
@@ -254,7 +256,7 @@ func (l *Loop) handle(ctx context.Context, m remotemessenger.Message) {
 // keepReserved extends the message's reservation while a print runs, so a slow print isn't delivered
 // again meanwhile. The returned func stops it.
 func (l *Loop) keepReserved(ctx context.Context, id string) (stop func()) {
-	every := time.Duration(max(l.reg.Fetch.RedeliverAfterSeconds, 2)) * time.Second / 2
+	every := time.Duration(max(l.reg.Fetch.RedeliverAfterSeconds, 1)) * time.Second / 2
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -291,6 +293,7 @@ func (l *Loop) remember(o outcome) {
 func (l *Loop) report(ctx context.Context, o outcome) {
 	if err := l.send(ctx, o); err != nil {
 		l.Log.Warn("print jobs: reporting the result failed, will retry", "message", o.id, "err", err)
+		l.noteRetryAfter(err)
 		for _, u := range l.unreported {
 			if u.id == o.id {
 				return
@@ -317,17 +320,39 @@ func (l *Loop) send(ctx context.Context, o outcome) error {
 	return err
 }
 
-// retryReports sends the acks and rejects Part-DB hasn't taken yet and keeps the ones that fail again.
+// noteRetryAfter holds back retries of acks and rejects for as long as Part-DB asked.
+func (l *Loop) noteRetryAfter(err error) {
+	var e *remotemessenger.Error
+	if errors.As(err, &e) && e.RetryAfter > 0 {
+		l.reportAfter = l.clock().Add(e.RetryAfter)
+	}
+}
+
+// retryReports sends the acks and rejects Part-DB hasn't taken yet. It stops at the first failure (or on
+// shutdown) and keeps the rest, so a Part-DB that doesn't answer holds up a round by one timeout at most.
 // They are kept in memory only: after a restart such a message is delivered again and printed again.
 func (l *Loop) retryReports(ctx context.Context) {
-	var failed []outcome
-	for _, o := range l.unreported {
+	if l.clock().Before(l.reportAfter) {
+		return
+	}
+	for len(l.unreported) > 0 && ctx.Err() == nil {
+		o := l.unreported[0]
 		if err := l.send(ctx, o); err != nil {
 			l.Log.Warn("print jobs: reporting the result failed, will retry", "message", o.id, "err", err)
-			failed = append(failed, o)
+			l.noteRetryAfter(err)
+			return
 		}
+		l.unreported = l.unreported[1:]
 	}
-	l.unreported = failed
+}
+
+// truncate cuts s to at most n characters.
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // HandOver gives next what l still has to report and the ids it handled, for a new token for the same
@@ -344,9 +369,10 @@ func (l *Loop) HandOver(next *Loop) {
 // ones that still fail (logged). For a loop replaced by one for another Part-DB; call it only after Run
 // has returned.
 func (l *Loop) FlushReports(ctx context.Context) {
-	l.retryReports(ctx)
 	for _, o := range l.unreported {
-		l.Log.Warn("print jobs: giving up reporting a result to the previous Part-DB", "message", o.id)
+		if err := l.send(ctx, o); err != nil {
+			l.Log.Warn("print jobs: giving up reporting a result to the previous Part-DB", "message", o.id, "err", err)
+		}
 	}
 	l.unreported = nil
 }

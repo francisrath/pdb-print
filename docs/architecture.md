@@ -199,7 +199,7 @@ sequenceDiagram
   P-->>A: print_labels {printer, profile_id, element_type, element_ids}
   A->>P: POST /api/labels/generate with the agent token
   A->>PR: print
-  A->>P: POST messages/(id)/ack {printer, pages, message} or /reject {reason}
+  A->>P: POST clients/(uuid)/messages/(id)/ack {result: {printer, pages, message}}<br/>or .../reject {reason, retry: false}
 ```
 
 * The agent registers again every `heartbeat_seconds` (60 s by default) with each printer's id, name,
@@ -211,16 +211,19 @@ sequenceDiagram
   through `/api/labels/generate` with its owner's token. Without a printer the agent's profile route
   decides (§5.1; with one printer and no routes, that printer). The parser is lenient while Part-DB's side isn't written: ids as a string, a number or a list,
   the profile as a number or a string, unknown fields ignored.
-* Delivery is at least once. The agent remembers the last 1000 message ids it handled and never prints a
-  redelivered one again, it only repeats the ack or reject. A print that runs longer than half of
+* Delivery is at least once. The agent remembers the last 1000 message ids it handled and doesn't print a
+  redelivered one again, it only repeats the ack or reject. That memory doesn't survive a restart: a message
+  printed just before one whose ack didn't reach Part-DB is printed again. A print that runs longer than half of
   `redeliver_after_seconds` extends the reservation. A fetched message is finished even during shutdown;
-  acks and rejects Part-DB didn't take are retried every round (in memory only).
+  acks and rejects Part-DB didn't take are retried every round (in memory only), stopping at the first
+  failure and honouring `Retry-After`. Reject reasons are cut to the bundle's 1000 characters.
 * Failures are rejected without retry (`retry: false`), with the error as the reason: a label printed
   minutes later surprises more than a failed job that the user sends again. Expired messages and other
   message types are rejected too. During a self-update nothing is fetched, and a message that already
   arrived is left reserved, so it comes again, with the same id, to the new version.
 * New clients that need an administrator's approval keep sending heartbeats and fetch nothing until then.
-  A 401 or 403 waits 5 minutes, a `Retry-After` is honoured, other errors wait 30 s.
+  Registering and fetching back off: a 401 or 403 waits 5 minutes, `unsupported-protocol` an hour, a plain
+  404 (no Remote Messenger) 5 minutes, any other error its `Retry-After` or else 30 s.
 
 ### 4.3 Job states (Part-DB side)
 

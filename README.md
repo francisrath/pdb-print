@@ -220,8 +220,9 @@ then works like the bookmarklet. If that link opens a "404 Not Found" page in Pa
 **Experimental:** print jobs from any device (also a phone) are proposed for Part-DB through the
 [Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (not in Part-DB yet; the
 message may still change). With a Part-DB that has it, `serve` registers with Part-DB as a client, reports its
-printers and their online state every minute, and waits for `print_labels` messages; they arrive within about
-a second. Nothing to set up beyond the API token; the agent identifies itself with a random `agent_id` saved in
+printers and their online state (every minute by default; Part-DB sets the interval), and waits for
+`print_labels` messages. With Part-DB's default long polling they arrive within about a second; if Part-DB turns
+long polling off, within its poll interval. Nothing to set up beyond the API token; the agent identifies itself with a random `agent_id` saved in
 the config. If Part-DB asks an administrator to approve new clients, jobs start once that is done. With a
 Part-DB without it this stays off.
 

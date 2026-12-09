@@ -441,3 +441,78 @@ func TestRemembersBoundedIDs(t *testing.T) {
 		t.Error("oldest id kept")
 	}
 }
+
+// Retrying reports stops at the first failure and waits as long as Part-DB asks with Retry-After.
+func TestReportRetriesAreBounded(t *testing.T) {
+	f, l := newFake(t)
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	l.unreported = []outcome{{id: "1", ok: true}, {id: "2", ok: true}}
+	f.fail["/1/ack"] = http.StatusServiceUnavailable // Retry-After: 7
+	l.retryReports(context.Background())
+	if len(l.unreported) != 2 || len(f.log()) != 1 {
+		t.Fatalf("unreported %+v, calls %q", l.unreported, f.log())
+	}
+	now = now.Add(5 * time.Second)
+	l.retryReports(context.Background())
+	if len(f.log()) != 1 {
+		t.Errorf("retried before Retry-After: %q", f.log())
+	}
+	now = now.Add(2 * time.Second)
+	l.retryReports(context.Background())
+	if len(l.unreported) != 0 || len(f.log()) != 3 {
+		t.Errorf("unreported %+v, calls %q", l.unreported, f.log())
+	}
+}
+
+// The bundle refuses reasons over 1000 characters; a long error is cut.
+func TestLongRejectReasonIsCut(t *testing.T) {
+	f, l := newFake(t)
+	l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		return partdb.PrintResult{}, errors.New(strings.Repeat("ä", 1500))
+	}
+	f.push(printMsg("6"))
+	l.round(context.Background())
+	rej := f.only("POST /messages/6/reject")
+	if len(rej) != 1 {
+		t.Fatalf("calls: %q", f.log())
+	}
+	var body struct{ Reason string }
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(rej[0], "POST /messages/6/reject ")), &body); err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(body.Reason)); n != maxReason || !strings.HasSuffix(body.Reason, "…") {
+		t.Errorf("reason of %d characters", n)
+	}
+}
+
+// A message that arrived just as shutdown began is reserved for us: it is printed, not left to redelivery.
+func TestFetchedMessageIsHandledDuringShutdown(t *testing.T) {
+	f, l := newFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	l.Client.HTTP = &http.Client{Transport: cancelAfter{http.DefaultTransport, cancel}}
+	f.push(printMsg("9"))
+	l.reg = &remotemessenger.Registered{HeartbeatSeconds: 60}
+	l.reg.Client.Approved = true
+	l.nextHeartbeat = time.Now().Add(time.Minute)
+	l.round(ctx)
+	if len(f.only("POST /messages/9/ack")) != 1 {
+		t.Errorf("calls: %q", f.log())
+	}
+}
+
+// cancelAfter cancels a context once the first response has arrived.
+type cancelAfter struct {
+	rt     http.RoundTripper
+	cancel context.CancelFunc
+}
+
+func (c cancelAfter) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.rt.RoundTrip(r)
+	if err == nil && strings.HasSuffix(r.URL.Path, "/fetch") {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body = io.NopCloser(strings.NewReader(string(body)))
+		c.cancel()
+	}
+	return resp, err
+}

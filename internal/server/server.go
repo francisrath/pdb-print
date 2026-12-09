@@ -970,6 +970,9 @@ func (s *Server) PrintLabels(ctx context.Context, instanceID string, job partdb.
 			res, err = s.Svc.Print(ctx, p, "", printing.PDF(pdf))
 		}
 	}
+	if errors.Is(err, printing.ErrUpdating) {
+		return partdb.PrintResult{}, err // not a failure: the job comes again after the update
+	}
 	s.finish("Part-DB job", what, p.ID, res, err)
 	if err != nil {
 		return partdb.PrintResult{}, err

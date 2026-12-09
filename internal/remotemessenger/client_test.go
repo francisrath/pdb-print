@@ -93,6 +93,11 @@ func TestErrors(t *testing.T) {
 			func(err error) bool { return errors.Is(err, ErrNoEndpoint) && StatusOf(err) == 0 }},
 		{"firewall", "application/json", `{"title": "Invalid token"}`, 401, "",
 			func(err error) bool { return StatusOf(err) == 401 && err.Error() == "HTTP 401: Invalid token" }},
+		{"retry after date", "text/plain", "busy", 429, time.Now().Add(time.Minute).UTC().Format(http.TimeFormat),
+			func(err error) bool {
+				var e *Error
+				return errors.As(err, &e) && e.RetryAfter > 55*time.Second && e.RetryAfter <= time.Minute
+			}},
 		{"retry after", "text/plain", "busy", 503, "12",
 			func(err error) bool {
 				var e *Error

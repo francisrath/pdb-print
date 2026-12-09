@@ -787,7 +787,7 @@ func (j *agentJobs) start(in config.Instance) {
 	}()
 }
 
-// hasAPI: a connected Part-DB accepted this agent as a Remote Messenger client.
+// hasAPI: a connected Part-DB has Remote Messenger (this agent registered there, approved or not).
 func (j *agentJobs) hasAPI() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()

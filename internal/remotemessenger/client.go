@@ -96,7 +96,7 @@ type Error struct {
 	Status     int
 	Type       string        // problem type without the urn prefix; "" if the answer wasn't a protocol problem
 	Detail     string        // the problem's detail or title, or the start of a body that isn't one
-	RetryAfter time.Duration // from a Retry-After header in seconds; 0 if none
+	RetryAfter time.Duration // from a Retry-After header (seconds or an HTTP date); 0 if none or past
 }
 
 func (e *Error) Error() string {
@@ -236,8 +236,11 @@ func (c *Client) call(ctx context.Context, method, sub string, in, out any) erro
 
 func answerError(resp *http.Response, data []byte) error {
 	e := &Error{Status: resp.StatusCode}
-	if s, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && s > 0 {
+	ra := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if s, err := strconv.Atoi(ra); err == nil && s > 0 {
 		e.RetryAfter = time.Duration(s) * time.Second
+	} else if t, err := http.ParseTime(ra); err == nil && time.Until(t) > 0 {
+		e.RetryAfter = time.Until(t).Round(time.Second)
 	}
 	var p struct {
 		Type   string `json:"type"`
