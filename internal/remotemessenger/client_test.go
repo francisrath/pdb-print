@@ -79,6 +79,7 @@ func TestRequests(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
+	retryDate := time.Now().Add(time.Minute).UTC().Truncate(time.Second) // an HTTP date has whole seconds
 	for _, tc := range []struct {
 		name, ctype, body string
 		status            int
@@ -93,10 +94,11 @@ func TestErrors(t *testing.T) {
 			func(err error) bool { return errors.Is(err, ErrNoEndpoint) && StatusOf(err) == 0 }},
 		{"firewall", "application/json", `{"title": "Invalid token"}`, 401, "",
 			func(err error) bool { return StatusOf(err) == 401 && err.Error() == "HTTP 401: Invalid token" }},
-		{"retry after date", "text/plain", "busy", 429, time.Now().Add(time.Minute).UTC().Format(http.TimeFormat),
+		{"retry after date", "text/plain", "busy", 429, retryDate.Format(http.TimeFormat),
 			func(err error) bool {
 				var e *Error
-				return errors.As(err, &e) && e.RetryAfter > 55*time.Second && e.RetryAfter <= time.Minute
+				// measured after the answer was parsed, so waiting RetryAfter from now must reach the date
+				return errors.As(err, &e) && !time.Now().Add(e.RetryAfter).Before(retryDate) && e.RetryAfter <= time.Minute
 			}},
 		{"retry after", "text/plain", "busy", 503, "12",
 			func(err error) bool {
