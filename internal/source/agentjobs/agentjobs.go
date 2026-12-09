@@ -289,18 +289,23 @@ func (l *Loop) remember(o outcome) {
 	}
 }
 
-// report acknowledges or rejects; what fails is retried with the next round.
+// report acknowledges or rejects; what fails, or what Part-DB asked to hold back (Retry-After), is
+// retried with a later round.
 func (l *Loop) report(ctx context.Context, o outcome) {
-	if err := l.send(ctx, o); err != nil {
+	if !l.clock().Before(l.reportAfter) {
+		err := l.send(ctx, o)
+		if err == nil {
+			return
+		}
 		l.Log.Warn("print jobs: reporting the result failed, will retry", "message", o.id, "err", err)
 		l.noteRetryAfter(err)
-		for _, u := range l.unreported {
-			if u.id == o.id {
-				return
-			}
-		}
-		l.unreported = append(l.unreported, o)
 	}
+	for _, u := range l.unreported {
+		if u.id == o.id {
+			return
+		}
+	}
+	l.unreported = append(l.unreported, o)
 }
 
 // send acknowledges or rejects. A message or client that is gone counts as done: there is nobody to tell.

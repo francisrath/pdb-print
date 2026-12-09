@@ -455,8 +455,9 @@ func TestReportRetriesAreBounded(t *testing.T) {
 	}
 	now = now.Add(5 * time.Second)
 	l.retryReports(context.Background())
-	if len(f.log()) != 1 {
-		t.Errorf("retried before Retry-After: %q", f.log())
+	l.report(context.Background(), outcome{id: "1", ok: true}) // delivered again meanwhile
+	if len(f.log()) != 1 || len(l.unreported) != 2 {
+		t.Errorf("retried before Retry-After: %q, unreported %+v", f.log(), l.unreported)
 	}
 	now = now.Add(2 * time.Second)
 	l.retryReports(context.Background())
