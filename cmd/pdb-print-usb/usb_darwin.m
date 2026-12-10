@@ -39,7 +39,7 @@ static NSString *oneField(NSString *s) {
 }
 
 static int rasterSetting(const IOUSBInterfaceDescriptor *d) {
-	return d->bInterfaceClass == 7 && (d->bInterfaceProtocol == 1 || d->bInterfaceProtocol == 2);
+	return d->bInterfaceClass == 7 && d->bInterfaceSubClass == 1 && (d->bInterfaceProtocol == 1 || d->bInterfaceProtocol == 2);
 }
 
 // deviceID asks the open interface for its IEEE 1284 device ID (printer class GET_DEVICE_ID).
@@ -199,7 +199,7 @@ int usbWrite(void *h, const void *p, int n, char **err) {
 			NSData *data = [NSData dataWithBytesNoCopy:(void *)((const char *)p + off) length:MIN(chunk, n - off) freeWhenDone:NO];
 			NSUInteger sent = 0;
 			NSError *e = nil;
-			if (![dev.outPipe sendIORequestWithData:[data mutableCopy] bytesTransferred:&sent completionTimeout:30 error:&e]) {
+			if (![dev.outPipe sendIORequestWithData:[data mutableCopy] bytesTransferred:&sent completionTimeout:30 error:&e] || sent != data.length) {
 				*err = dupErr([NSString stringWithFormat:@"write (%lu of %d bytes sent)", (unsigned long)(off + sent), n], e);
 				return -1;
 			}
