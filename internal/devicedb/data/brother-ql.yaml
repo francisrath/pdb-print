@@ -31,7 +31,7 @@ models:
     media: *dk
     quirks: {<<: &ql {min_lines: 150, max_lines: 11811, feed_margin: 35}, superfine: true}
     tested: maintainer
-    tested_note: TCP and SNMP status, 2026-10; USB on Linux, Windows 11 and macOS, 2026-11
+    tested_note: TCP and SNMP status, 2026-10; USB on Linux, Windows 11 and macOS, 2026-11 (Windows 11 again, 2026-12)
   - id: QL-820NWB
     vendor: Brother
     driver: brother
@@ -100,6 +100,8 @@ models:
     match: {status_code: 0x33, usb: ["04f9:2029"], ieee1284_model: QL-580N, snmp_descr: "QL-580N"}
     media: *dk
     quirks: {<<: *ql, superfine: true}
+    tested: community
+    tested_note: "tested by @MayNiklas, 2026-12 (TCP, SNMP v1 status; #89)"
   - id: QL-700
     vendor: Brother
     driver: brother

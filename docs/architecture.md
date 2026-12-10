@@ -678,7 +678,7 @@ cask; `.deb`; Docker; usage report; SBOM and build provenance.
 
 Next:
 * Upstream: answer the maintainer on #1625 and the draft PRs; adapt the agent to whatever API lands.
-* Hardware: test the untested families as testers or printers turn up (REGO RG-MTP80B, TSPL, EPL2,
+* Hardware: test the untested families as testers or printers turn up (TSPL, EPL2,
   DYMO, P-touch raster, Phomemo).
 * Windows code signing (SignPath was declined; reapply later).
 
