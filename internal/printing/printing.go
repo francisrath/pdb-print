@@ -178,6 +178,7 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		MediaWidthMM:  m.WidthMM,
 		MediaLengthMM: m.LengthMM,
 		CheckSize:     !p.AllowScaling,
+		AnySize:       m.AnySize,
 		Rotate:        p.Rotate,
 		Threshold:     p.Threshold,
 		ShiftXDots:    offsetDots(p.Offset.X, m.DPI),

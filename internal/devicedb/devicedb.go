@@ -52,6 +52,17 @@ type Media struct {
 	// GapMM is the gap between die-cut labels on the roll, for printers told the gap with the label size
 	// (TSPL, EPL); 0 = DefaultGapMM. Continuous media have none.
 	GapMM float64 `yaml:"gap_mm"`
+	// AnySize media (receipt paper) have no label size to match: a page that fits across the print
+	// area prints at true size, centred, its long side across when that fits.
+	AnySize bool `yaml:"any_size"`
+}
+
+// PrintableWidthMM is the width of the print area across the media.
+func (m *Media) PrintableWidthMM() float64 {
+	if m.DPI <= 0 || m.PrintableWidthDots <= 0 {
+		return m.WidthMM
+	}
+	return float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
 }
 
 // DefaultGapMM is the gap sent for die-cut media that don't give theirs: the common 3 mm. Gap-sensing

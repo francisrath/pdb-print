@@ -312,7 +312,9 @@ die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247),
 side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
 (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
 margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.
-One exception: DYMO labels wider than the LabelWriter 450's head (56.9 mm, e.g. 30256 at 58.7 mm) are still
+Receipt paper has no label size: any label that fits the print area (72 mm on 80 mm paper, 48 mm on 57 mm)
+prints at true size, centred, with its long side across when that fits, so a 29×46 mm label takes 29 mm of
+paper. One exception: DYMO labels wider than the LabelWriter 450's head (56.9 mm, e.g. 30256 at 58.7 mm) are still
 scaled to the head's width.
 
 ### The loaded roll decides the media

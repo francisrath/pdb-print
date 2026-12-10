@@ -26,6 +26,12 @@ func TestFits(t *testing.T) {
 		{"dk-11201", 29, 90, true},     // die-cut 29×90
 		{"dk-11201", 90, 29, true},     // rotated
 		{"dk-11201", 29, 46, false},    // continuous-length label on die-cut
+		{"paper-80", 29, 46, true},     // receipt paper: any label that fits the print area
+		{"paper-80", 72, 200, true},    // the print area's width
+		{"paper-80", 80, 50, true},     // the paper's width (1:1, edges trimmed)
+		{"paper-80", 81, 90, false},    // wider than the paper either way
+		{"paper-57", 29, 46, true},     // across on 57 mm too
+		{"paper-57", 50, 60, false},    // wider than 57 mm's 48 mm print area either way
 	}
 	for _, tc := range tests {
 		m, ok := db.Media(tc.media)
