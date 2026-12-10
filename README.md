@@ -302,12 +302,12 @@ first on the edge. A lined-up print shows the whole frame and every scale's edge
 ### Labels print at true size
 
 A label prints 1:1: a 29×46 mm Part-DB profile comes out 29×46 mm on every printer, so barcodes and QR codes
-keep their size. Most printers can't print to the very edge of the media: Brother DK rolls lose about
-1.5 mm each side (and die-cut DK labels about 3 mm at each end), P-touch tape 0.7–4.5 mm each side, receipt
-paper 4.5 mm (57 mm) or 4 mm (80 mm). Leave that margin clear in the label profile; ink there is trimmed and
-the job reports it (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`).
-Part-DB's default page margins (about 3 mm top and bottom, 1.6 mm left and right) already keep it clear across a
-DK roll.
+keep their size. Most printers can't print to the very edge of the media, and the label profile has to leave
+that margin clear: Brother DK rolls lose 1.5 mm each side (1.7 mm on the 102 mm rolls, 2 mm on DK-N55224),
+die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247), P-touch tape 0.7–4.5 mm each
+side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
+(`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
+margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.
 
 ### The loaded roll decides the media
 
