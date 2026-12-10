@@ -2,6 +2,7 @@ package agentjobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,399 +15,513 @@ import (
 	"time"
 
 	"github.com/francisrath/pdb-print/internal/partdb"
+	"github.com/francisrath/pdb-print/internal/printing"
+	"github.com/francisrath/pdb-print/internal/remotemessenger"
 )
 
-// fakePartDB serves the agent API with the given jobs; job 9 is always claimed by someone else.
-type fakePartDB struct {
-	mu      sync.Mutex
-	jobs    string // JSON list returned by the jobs endpoint
-	results []string
-	noAPI   bool
-	poll    int // poll_seconds in the heartbeat answer (default 7)
-	failRes int // fail this many result reports with 500
+const uuid = "3f6c0d2e-1b7a-4c1e-9f00-000000000001"
 
-	// Mercure hub at /.well-known/mercure, offered in the heartbeat when push is set
-	url        string
-	push       chan string // each value is sent as one event; close it to end the stream
-	hubStatus  int         // answer subscriptions with this status instead (e.g. 401)
-	heartbeats int
-	lists      int
-	pending    *int // "pending" in the heartbeat answer; nil leaves it out like an older Part-DB
-	subscribes int
-	subscribed chan struct{} // receives once per subscription that got a stream
+// fakePartDB serves the Remote Messenger endpoints for one client.
+type fakePartDB struct {
+	mu        sync.Mutex
+	queue     []string // message JSON objects, delivered one per fetch
+	approved  bool
+	longPoll  int
+	redeliver int
+	fail      map[string]int // path suffix → status to answer (e.g. "/ack": 500); a 0 entry is removed
+	failType  string         // problem type for fail answers
+	calls     []string       // "METHOD /suffix body"
+	extended  chan string
+}
+
+func newFake(t *testing.T) (*fakePartDB, *Loop) {
+	t.Helper()
+	f := &fakePartDB{approved: true, longPoll: 20, redeliver: 120, fail: map[string]int{}, extended: make(chan string, 10)}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	c := partdb.New(srv.URL, "tcp_test")
+	l := &Loop{Client: c.RemoteMessenger(uuid), Name: "bench", Version: "1.2.3",
+		Printers: func() []partdb.AgentPrinter { return []partdb.AgentPrinter{{ID: "ql", Model: "QL-810W", Online: true}} },
+		Print: func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+			return partdb.PrintResult{Printer: "ql", Pages: 1, Message: "1 page(s) on DK-22210"}, nil
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return f, l
 }
 
 func (f *fakePartDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/.well-known/mercure" {
-		f.serveHub(w, r)
-		return
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
-	switch {
-	case f.noAPI:
+	prefix := partdb.RemoteMessengerPath + "/clients/" + uuid
+	if !strings.HasPrefix(r.URL.Path, prefix) {
 		http.NotFound(w, r)
-	case strings.HasSuffix(r.URL.Path, "/heartbeat"):
-		f.heartbeats++
-		poll := f.poll
-		if poll == 0 {
-			poll = 7
-		}
-		mercure := ""
-		if f.push != nil {
-			mercure = fmt.Sprintf(`, "mercure": {"hub": %q, "topic": "urn:part-db:agent:1:jobs", "token": "t"}`, f.url+"/.well-known/mercure")
-		}
-		if f.pending != nil {
-			mercure += fmt.Sprintf(`, "pending": %d`, *f.pending)
-		}
-		_, _ = fmt.Fprintf(w, `{"agent_id": 1, "poll_seconds": %d%s}`, poll, mercure)
-	case strings.HasSuffix(r.URL.Path, "/jobs"):
-		f.lists++
-		_, _ = io.WriteString(w, f.jobs)
-	case strings.HasSuffix(r.URL.Path, "/9/claim"):
-		w.WriteHeader(http.StatusConflict)
-	case strings.HasSuffix(r.URL.Path, "/claim"):
-		_, _ = io.WriteString(w, `{}`)
-	case strings.HasSuffix(r.URL.Path, "/result") && f.failRes > 0:
-		f.failRes--
-		w.WriteHeader(http.StatusInternalServerError)
-	case strings.HasSuffix(r.URL.Path, "/result"):
-		f.results = append(f.results, strings.TrimPrefix(r.URL.Path, "/en/agent-api/v1/jobs/")+" "+string(body))
-		w.WriteHeader(http.StatusNoContent)
-	}
-}
-
-func (f *fakePartDB) serveHub(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	f.subscribes++
-	status, push := f.hubStatus, f.push
-	f.mu.Unlock()
-	if r.URL.Query().Get("match") != "urn:part-db:agent:1:jobs" || r.Header.Get("Authorization") != "Bearer t" {
-		status = http.StatusBadRequest
-	}
-	if status != 0 {
-		w.WriteHeader(status)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.(http.Flusher).Flush()
-	f.subscribed <- struct{}{}
-	for {
-		select {
-		case data, ok := <-push:
-			if !ok {
+	if r.Header.Get(remotemessenger.Header) != "1" || r.Header.Get("Authorization") != "Bearer tcp_test" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	sub := strings.TrimPrefix(r.URL.Path, prefix)
+	f.calls = append(f.calls, strings.TrimSpace(r.Method+" "+sub+" "+string(body)))
+	for suffix, status := range f.fail {
+		if strings.HasSuffix(sub, suffix) && (suffix != "" || sub == "") {
+			delete(f.fail, suffix)
+			if f.failType != "" {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(status)
+				_, _ = fmt.Fprintf(w, `{"type": "urn:remote-messenger:error:%s", "title": "x", "status": %d}`, f.failType, status)
 				return
 			}
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-			w.(http.Flusher).Flush()
-		case <-r.Context().Done():
+			if status == http.StatusServiceUnavailable {
+				w.Header().Set("Retry-After", "7")
+			}
+			w.WriteHeader(status)
 			return
 		}
 	}
+	switch {
+	case r.Method == http.MethodPut && sub == "":
+		_, _ = fmt.Fprintf(w, `{"client": {"uuid": %q, "approved": %t}, "fetch": {"long_poll_max_seconds": %d,
+			"suggested_interval_seconds": 30, "max_messages": 100, "redeliver_after_seconds": %d}, "heartbeat_seconds": 60}`,
+			uuid, f.approved, f.longPoll, f.redeliver)
+	case sub == "/fetch":
+		msgs := "[]"
+		if len(f.queue) > 0 {
+			msgs = "[" + f.queue[0] + "]"
+			f.queue = f.queue[1:]
+		}
+		_, _ = fmt.Fprintf(w, `{"messages": %s}`, msgs)
+	case strings.HasSuffix(sub, "/extend"):
+		f.extended <- sub
+		w.WriteHeader(http.StatusNoContent)
+	case strings.HasSuffix(sub, "/ack"), strings.HasSuffix(sub, "/reject"):
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.NotFound(w, r)
+	}
 }
 
-func (f *fakePartDB) count() (heartbeats, subscribes int) {
+func (f *fakePartDB) push(msg string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.heartbeats, f.subscribes
+	f.queue = append(f.queue, msg)
 }
 
-func newLoop(t *testing.T, f *fakePartDB, print func(context.Context, partdb.Job) (string, error)) *Loop {
-	srv := httptest.NewServer(f)
-	f.url = srv.URL
-	f.subscribed = make(chan struct{}, 10)
-	t.Cleanup(srv.Close)
-	return &Loop{
-		Client: partdb.New(srv.URL, "tcp_x"), AgentID: "u-1", Name: "pc", Version: "test",
-		Printers: func() []partdb.AgentPrinter { return []partdb.AgentPrinter{{ID: "ql"}} },
-		Print:    print, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	}
+func (f *fakePartDB) log() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
 }
 
-func jobs(js ...string) string { return "[" + strings.Join(js, ",") + "]" }
-
-func j(id int, typ string) string {
-	return fmt.Sprintf(`{"id": %d, "type": %q, "printer": "ql", "payload": {"profile_id": 2, "element_type": "part", "element_ids": "1,2"}}`, id, typ)
-}
-
-func TestPrintsClaimedJobsAndReportsResults(t *testing.T) {
-	f := &fakePartDB{jobs: jobs(j(7, "print"), j(8, "print"), j(9, "print"), j(10, "locate"))}
-	var printed []int
-	l := newLoop(t, f, func(_ context.Context, jb partdb.Job) (string, error) {
-		printed = append(printed, jb.ID)
-		if jb.Payload.ProfileID != 2 || jb.Payload.ElementIDs != "1,2" || jb.Printer != "ql" {
-			t.Errorf("job: %+v", jb)
+// only returns the calls whose method and path start with prefix.
+func (f *fakePartDB) only(prefix string) []string {
+	var out []string
+	for _, c := range f.log() {
+		if strings.HasPrefix(c, prefix) {
+			out = append(out, c)
 		}
-		if jb.ID == 8 {
-			return "", errors.New("cover open")
-		}
-		return "2 page(s) printed", nil
-	})
+	}
+	return out
+}
 
-	if wait := l.tick(context.Background()); wait != 7*time.Second {
-		t.Errorf("wait %v, want the poll_seconds from Part-DB", wait)
+func printMsg(id string) string {
+	return fmt.Sprintf(`{"id": %q, "type": "print_labels", "body": {"printer": "ql", "profile_id": 2, "element_type": "part",
+		"element_ids": "32"}, "created_at": "2026-12-09T10:00:00Z", "expires_at": null, "attempt": 1, "reply_to": null}`, id)
+}
+
+func TestPrintsAndAcknowledges(t *testing.T) {
+	f, l := newFake(t)
+	var got []partdb.PrintLabels
+	orig := l.Print
+	l.Print = func(ctx context.Context, job partdb.PrintLabels) (partdb.PrintResult, error) {
+		got = append(got, job)
+		return orig(ctx, job)
 	}
-	if len(printed) != 2 || printed[0] != 7 || printed[1] != 8 {
-		t.Errorf("printed %v; job 9 was claimed elsewhere, job 10 isn't a print job", printed)
+	f.push(printMsg("981"))
+	if wait := l.round(context.Background()); wait != 0 {
+		t.Errorf("wait after a message = %v, want 0 (fetch again)", wait)
 	}
-	want := []string{
-		`7/result {"status":"done","message":"2 page(s) printed"}`,
-		`8/result {"status":"failed","message":"cover open"}`,
-		`10/result {"status":"failed","message":"unsupported job type \"locate\""}`,
+	want := partdb.PrintLabels{Printer: "ql", ProfileID: 2, ElementType: "part", ElementIDs: "32"}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("printed %+v", got)
 	}
-	if strings.Join(f.results, "\n") != strings.Join(want, "\n") {
-		t.Errorf("results:\n%s\nwant:\n%s", strings.Join(f.results, "\n"), strings.Join(want, "\n"))
+	calls := f.log()
+	if len(calls) != 3 {
+		t.Fatalf("calls: %q", calls)
+	}
+	var reg struct {
+		Name         string
+		Software     remotemessenger.Software
+		Capabilities []string
+		Metadata     struct{ Printers []partdb.AgentPrinter }
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(calls[0], "PUT ")), &reg); err != nil {
+		t.Fatalf("register %q: %v", calls[0], err)
+	}
+	if reg.Name != "bench" || reg.Software.Name != "pdb-print" || reg.Software.Version != "1.2.3" ||
+		len(reg.Capabilities) != 1 || reg.Capabilities[0] != "print_labels" || len(reg.Metadata.Printers) != 1 || !reg.Metadata.Printers[0].Online {
+		t.Errorf("registration: %+v", reg)
+	}
+	if calls[1] != `POST /fetch {"wait_seconds":20,"max_messages":1}` {
+		t.Errorf("fetch: %q", calls[1])
+	}
+	if calls[2] != `POST /messages/981/ack {"result":{"printer":"ql","pages":1,"message":"1 page(s) on DK-22210"}}` {
+		t.Errorf("ack: %q", calls[2])
+	}
+	if !l.HasAPI() {
+		t.Error("HasAPI false after a registration")
 	}
 }
 
-func TestWithoutAgentAPIChecksAgainWithinMinutes(t *testing.T) {
-	l := newLoop(t, &fakePartDB{noAPI: true}, func(context.Context, partdb.Job) (string, error) {
-		t.Error("printed without an agent API")
-		return "", nil
-	})
-	// A 404 may also come from a reverse proxy while Part-DB restarts, so don't wait long.
-	if wait := l.tick(context.Background()); wait < time.Minute || wait > 5*time.Minute {
-		t.Errorf("wait %v, want 1-5 minutes", wait)
+func TestRejectsWhatItCantPrint(t *testing.T) {
+	for _, tc := range []struct {
+		name, msg, reason string
+		printErr          error
+	}{
+		{"unknown type", `{"id": "5", "type": "locate_bin", "body": {"bin_id": 4}, "attempt": 1}`, `pdb-print doesn't handle \"locate_bin\" messages`, nil},
+		{"expired", `{"id": "5", "type": "print_labels", "body": {"profile_id": 2, "element_ids": "1"}, "expires_at": "2026-01-01T00:00:00Z", "attempt": 1}`, "expired before it could be printed", nil},
+		{"bad body", `{"id": "5", "type": "print_labels", "body": {"element_ids": "1"}, "attempt": 1}`, "profile_id missing", nil},
+		{"print fails", printMsg("5"), "cover open", errors.New("cover open")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, l := newFake(t)
+			printed := false
+			l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+				printed = true
+				return partdb.PrintResult{}, tc.printErr
+			}
+			f.push(tc.msg)
+			l.round(context.Background())
+			if printed != (tc.printErr != nil) {
+				t.Errorf("printed = %v", printed)
+			}
+			rej := f.only("POST /messages/5/reject")
+			if len(rej) != 1 || !strings.Contains(rej[0], tc.reason) || !strings.HasSuffix(rej[0], `"retry":false}`) {
+				t.Errorf("reject: %q", rej)
+			}
+		})
+	}
+}
+
+// A message whose ack got lost is delivered again with the same id: it isn't printed again, only acknowledged.
+func TestRedeliveryIsNotPrintedTwice(t *testing.T) {
+	f, l := newFake(t)
+	prints := 0
+	l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		prints++
+		return partdb.PrintResult{Printer: "ql", Pages: 1}, nil
+	}
+	f.fail["/ack"] = http.StatusBadGateway
+	f.push(printMsg("7"))
+	l.round(context.Background())
+	if len(l.unreported) != 1 {
+		t.Fatalf("unreported: %+v", l.unreported)
+	}
+	f.push(printMsg("7")) // the reservation ran out
+	l.round(context.Background())
+	if prints != 1 {
+		t.Errorf("printed %d times", prints)
+	}
+	if acks := f.only("POST /messages/7/ack"); len(acks) != 3 { // failed, retried at the start of the round, again on redelivery
+		t.Errorf("acks: %q", acks)
+	}
+	if len(l.unreported) != 0 {
+		t.Errorf("still unreported: %+v", l.unreported)
+	}
+}
+
+func TestErrorsBackOff(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		typ    string
+		want   time.Duration
+	}{
+		{"no Remote Messenger", http.StatusNotFound, "", noAPIRetry},
+		{"token rejected", http.StatusUnauthorized, "", authRetry},
+		{"not allowed", http.StatusForbidden, "forbidden", authRetry},
+		{"busy", http.StatusServiceUnavailable, "", 7 * time.Second},
+		{"other protocol", http.StatusBadRequest, "unsupported-protocol", protocolRetry},
+		{"server error", http.StatusInternalServerError, "server-error", retryWait},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, l := newFake(t)
+			f.fail[""], f.failType = tc.status, tc.typ
+			if wait := l.round(context.Background()); wait != tc.want {
+				t.Errorf("wait %v, want %v", wait, tc.want)
+			}
+			if l.HasAPI() || l.reg != nil {
+				t.Error("registered after a failed registration")
+			}
+			if f.only("POST /fetch") != nil {
+				t.Error("fetched without a registration")
+			}
+		})
+	}
+}
+
+func TestFetchErrors(t *testing.T) {
+	f, l := newFake(t)
+	f.fail["/fetch"], f.failType = http.StatusNotFound, "client-not-found"
+	if wait := l.round(context.Background()); wait != 0 || l.reg != nil {
+		t.Errorf("client-not-found: wait %v, reg %v; want to register again at once", wait, l.reg)
+	}
+	f.fail["/fetch"], f.failType = http.StatusConflict, "client-not-approved"
+	if wait := l.round(context.Background()); wait < 50*time.Second || l.reg.Client.Approved {
+		t.Errorf("client-not-approved: wait %v; want the next heartbeat", wait)
+	}
+	if len(f.only("PUT")) != 2 {
+		t.Errorf("calls: %q", f.log())
+	}
+}
+
+// Without approval (or while pdb-print updates itself) only heartbeats are sent; nothing is fetched.
+func TestWaitsWithoutFetching(t *testing.T) {
+	for _, name := range []string{"not approved", "paused"} {
+		t.Run(name, func(t *testing.T) {
+			f, l := newFake(t)
+			if name == "paused" {
+				l.Paused = func() bool { return true }
+			} else {
+				f.approved = false
+			}
+			now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+			l.now = func() time.Time { return now }
+			if wait := l.round(context.Background()); wait != time.Minute {
+				t.Errorf("wait %v, want the heartbeat interval", wait)
+			}
+			now = now.Add(time.Minute)
+			l.round(context.Background())
+			if calls := f.log(); len(calls) != 2 || !strings.HasPrefix(calls[1], "PUT") {
+				t.Errorf("calls: %q", calls)
+			}
+		})
+	}
+}
+
+// Registering again is the heartbeat: it sends fresh printer states; the long poll ends before it is due.
+func TestHeartbeatAndLongPoll(t *testing.T) {
+	f, l := newFake(t)
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	l.round(context.Background())
+	now = now.Add(50 * time.Second)
+	l.round(context.Background())
+	now = now.Add(10 * time.Second)
+	l.round(context.Background())
+	want := []string{"PUT", `POST /fetch {"wait_seconds":20,`, `POST /fetch {"wait_seconds":10,`, "PUT", `POST /fetch {"wait_seconds":20,`}
+	calls := f.log()
+	if len(calls) != len(want) {
+		t.Fatalf("calls: %q", calls)
+	}
+	for i := range want {
+		if !strings.HasPrefix(calls[i], want[i]) {
+			t.Errorf("call %d: %q, want %q…", i, calls[i], want[i])
+		}
+	}
+	// without long polling, the client polls at the suggested interval
+	f.longPoll = 0
+	now = now.Add(time.Minute)
+	if wait := l.round(context.Background()); wait != 30*time.Second {
+		t.Errorf("short poll wait %v", wait)
+	}
+}
+
+// pdb-print updating itself: the message stays reserved in Part-DB and comes again to the new version.
+func TestUpdatingLeavesMessageReserved(t *testing.T) {
+	f, l := newFake(t)
+	l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		return partdb.PrintResult{}, printing.ErrUpdating
+	}
+	f.push(printMsg("3"))
+	l.round(context.Background())
+	if got := f.only("POST /messages/3"); got != nil {
+		t.Errorf("reported: %q", got)
+	}
+	if _, ok := l.handled["3"]; ok {
+		t.Error("remembered as handled")
+	}
+}
+
+// A fetched message is printed and acknowledged even if pdb-print shuts down meanwhile.
+func TestShutdownFinishesFetchedJob(t *testing.T) {
+	f, l := newFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	l.Print = func(pctx context.Context, _ partdb.PrintLabels) (partdb.PrintResult, error) {
+		cancel()
+		if pctx.Err() != nil {
+			t.Error("print context cancelled with the loop")
+		}
+		return partdb.PrintResult{Printer: "ql", Pages: 1}, nil
+	}
+	f.push(printMsg("4"))
+	l.round(ctx)
+	if len(f.only("POST /messages/4/ack")) != 1 {
+		t.Errorf("calls: %q", f.log())
+	}
+}
+
+// A print that takes longer than half the reservation extends it.
+func TestSlowPrintExtendsReservation(t *testing.T) {
+	f, l := newFake(t)
+	f.redeliver = 2 // extend every second
+	l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		select {
+		case sub := <-f.extended:
+			if sub != "/messages/8/extend" {
+				t.Errorf("extended %q", sub)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("not extended")
+		}
+		return partdb.PrintResult{Printer: "ql", Pages: 1}, nil
+	}
+	f.push(printMsg("8"))
+	l.round(context.Background())
+	if len(f.only("POST /messages/8/ack")) != 1 {
+		t.Errorf("calls: %q", f.log())
 	}
 }
 
 func TestRunStopsWithContext(t *testing.T) {
-	l := newLoop(t, &fakePartDB{jobs: "[]"}, nil)
+	_, l := newFake(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error)
-	go func() { done <- l.Run(ctx) }()
+	done := make(chan struct{})
+	go func() { _ = l.Run(ctx); close(done) }()
+	time.Sleep(100 * time.Millisecond) // inside the long poll
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Run didn't stop")
+		t.Fatal("Run didn't return")
 	}
 }
 
-func TestShutdownDoesNotInterruptAClaimedJob(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	f := &fakePartDB{jobs: jobs(j(7, "print"))}
-	l := newLoop(t, f, func(pctx context.Context, _ partdb.Job) (string, error) {
-		cancel() // SIGTERM while the label is being printed
-		if pctx.Err() != nil {
-			return "", pctx.Err()
-		}
-		return "printed", nil
-	})
-	l.tick(ctx)
-	if want := `7/result {"status":"done","message":"printed"}`; len(f.results) != 1 || f.results[0] != want {
-		t.Errorf("results %q, want %q: a label that printed must not be reported as failed", f.results, want)
-	}
-}
-
-func TestLostResultReportsAreRetried(t *testing.T) {
-	f := &fakePartDB{jobs: jobs(j(7, "print")), failRes: 1}
-	printed := 0
-	l := newLoop(t, f, func(context.Context, partdb.Job) (string, error) { printed++; return "ok", nil })
-	l.tick(context.Background())
-	f.jobs = "[]" // claimed, so no longer pending
-	l.tick(context.Background())
-	if printed != 1 || len(f.results) != 1 || f.results[0] != `7/result {"status":"done","message":"ok"}` {
-		t.Errorf("printed %d, results %q", printed, f.results)
-	}
-}
-
-func TestPollIntervalIsClamped(t *testing.T) {
-	for poll, want := range map[int]time.Duration{1: 5 * time.Second, 86400: 10 * time.Minute, 60: time.Minute} {
-		l := newLoop(t, &fakePartDB{jobs: "[]", poll: poll}, nil)
-		if got := l.tick(context.Background()); got != want {
-			t.Errorf("poll_seconds %d: wait %v, want %v", poll, got, want)
-		}
-	}
-}
-
-// runLoop runs l until the test ends.
-func runLoop(t *testing.T, l *Loop) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = l.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
-}
-
-func waitFor(t *testing.T, what string, ch <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for %s", what)
-	}
-}
-
-func TestPushWakesLoop(t *testing.T) {
-	f := &fakePartDB{jobs: "[]", push: make(chan string)}
-	printed := make(chan struct{}, 1)
-	l := newLoop(t, f, func(context.Context, partdb.Job) (string, error) { printed <- struct{}{}; return "ok", nil })
-	runLoop(t, l)
-	waitFor(t, "subscription", f.subscribed)
-
-	f.mu.Lock()
-	f.jobs = jobs(j(7, "print"))
-	f.mu.Unlock()
-	f.push <- `{"job_id":7}`
-	waitFor(t, "the pushed job to print (poll is 7 s)", printed)
-}
-
-func TestPushReconnectRelists(t *testing.T) {
-	f := &fakePartDB{jobs: "[]", push: make(chan string)}
-	l := newLoop(t, f, nil)
-	l.minSubscription = 50 * time.Millisecond
-	runLoop(t, l)
-	waitFor(t, "subscription", f.subscribed)
-	time.Sleep(100 * time.Millisecond)
-
-	f.mu.Lock()
-	close(f.push) // token expired: the hub ends the stream
-	f.push = make(chan string)
-	f.mu.Unlock()
-	waitFor(t, "a new subscription", f.subscribed)
-	if hb, _ := f.count(); hb < 2 {
-		t.Errorf("%d heartbeats: the loop must fetch a fresh token and re-list jobs after the stream ends", hb)
-	}
-}
-
-func TestPushHubRejectsFallsBackToPolling(t *testing.T) {
-	f := &fakePartDB{jobs: "[]", push: make(chan string), hubStatus: http.StatusUnauthorized}
-	runLoop(t, newLoop(t, f, nil))
-	time.Sleep(1500 * time.Millisecond)
-	if hb, subs := f.count(); hb > 2 || subs > 1 {
-		t.Errorf("%d heartbeats, %d subscribe attempts in 1.5 s: a rejecting hub must not cause a tight loop", hb, subs)
-	}
-}
-
-func TestPushFailingDuringLiveWaitPollsAtRegularInterval(t *testing.T) {
-	t.Parallel() // waits for real: one regular round (5 s) to get into the 1-minute live wait, then one more
-	f := &fakePartDB{jobs: "[]", push: make(chan string), poll: 5}
-	l := newLoop(t, f, nil)
-	l.minSubscription = time.Hour // any end of the stream counts as failed
-	runLoop(t, l)
-	waitFor(t, "subscription", f.subscribed)
-	deadline := time.Now().Add(6 * time.Second)
-	for hb, _ := f.count(); hb < 2; hb, _ = f.count() {
-		if time.Now().After(deadline) {
-			t.Fatal("no second heartbeat")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	f.mu.Lock()
-	close(f.push) // the hub goes away while we wait a whole minute
-	f.push = make(chan string)
-	f.mu.Unlock()
-	time.Sleep(5500 * time.Millisecond)
-	if hb, _ := f.count(); hb < 3 {
-		t.Errorf("%d heartbeats: after push fails, polling must return to the regular 5 s, not finish the 1-minute wait", hb)
-	}
-}
-
-func TestPushStopsOnCancel(t *testing.T) {
-	f := &fakePartDB{jobs: "[]", push: make(chan string)}
-	l := newLoop(t, f, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = l.Run(ctx); close(done) }()
-	waitFor(t, "subscription", f.subscribed)
-	cancel()
-	waitFor(t, "Run to return", done)
-}
-
-func TestPushFailureIsWarnedOnce(t *testing.T) {
-	f := &fakePartDB{jobs: "[]", push: make(chan string), hubStatus: http.StatusUnauthorized}
-	l := newLoop(t, f, nil)
-	var logs strings.Builder
-	l.Log = slog.New(slog.NewTextHandler(&logs, nil))
-	ended := make(chan bool, 1)
-	for range 3 {
-		l.subscribe(context.Background(), partdb.Mercure{Hub: f.url + "/.well-known/mercure", Topic: "urn:part-db:agent:1:jobs", Token: "t"}, nil, ended)
-		<-ended
-	}
-	if n := strings.Count(logs.String(), "level=WARN"); n != 1 {
-		t.Errorf("%d warnings for a hub that keeps rejecting us, want 1:\n%s", n, logs.String())
-	}
-}
-
-func TestListsJobsOnlyWhenSomeArePending(t *testing.T) {
-	none, two := 0, 2
-	f := &fakePartDB{jobs: "[]", pending: &none}
-	l := newLoop(t, f, nil)
-	l.tick(context.Background())
-	if f.lists != 0 {
-		t.Errorf("listed jobs although Part-DB reported none pending")
-	}
-	f.pending = &two
-	l.tick(context.Background())
-	if f.lists != 1 {
-		t.Errorf("%d lists, want 1 when jobs are pending", f.lists)
-	}
-}
-
-func TestPollWait(t *testing.T) {
-	for _, c := range []struct {
-		poll int
-		live bool
-		want time.Duration
-	}{
-		{30, false, 30 * time.Second},
-		{30, true, 60 * time.Second}, // push works: check in less often, still within Part-DB's two-minute online window
-		{90, true, 90 * time.Second},
-		{1, false, 5 * time.Second},
-		{86400, true, 10 * time.Minute},
-	} {
-		if got := pollWait(c.poll, c.live); got != c.want {
-			t.Errorf("pollWait(%d, %v) = %v, want %v", c.poll, c.live, got, c.want)
-		}
-	}
-}
-
-// A loop replaced after a settings change passes on the results Part-DB didn't accept yet,
-// so a printed job doesn't stay "claimed".
-func TestHandOverUnreported(t *testing.T) {
-	old, next := &Loop{}, &Loop{}
-	old.unreported = []report{{id: 7, ok: true, message: "printed"}}
-	next.unreported = []report{{id: 9}}
+func TestHandOver(t *testing.T) {
+	_, old := newFake(t)
+	old.remember(outcome{id: "1", ok: true})
+	old.unreported = []outcome{{id: "1", ok: true}}
+	f, next := newFake(t)
 	old.HandOver(next)
-	if len(old.unreported) != 0 || len(next.unreported) != 2 || next.unreported[0].id != 7 {
-		t.Errorf("old %+v next %+v", old.unreported, next.unreported)
+	f.push(printMsg("1")) // redelivered to the new loop (a new token for the same Part-DB)
+	printed := false
+	next.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		printed = true
+		return partdb.PrintResult{}, nil
+	}
+	next.round(context.Background())
+	if printed || len(next.unreported) != 0 || len(f.only("POST /messages/1/ack")) != 2 {
+		t.Errorf("printed %v, unreported %+v, calls %q", printed, next.unreported, f.log())
+	}
+	if len(old.unreported) != 0 || len(old.handled) != 0 {
+		t.Error("old loop kept its state")
 	}
 }
 
-// Results left by a loop whose Part-DB address changed are sent to the Part-DB they came from.
-func TestFlushReportsToOwnPartDB(t *testing.T) {
-	var got []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = append(got, r.Method+" "+r.URL.Path)
-	}))
-	t.Cleanup(srv.Close)
-	l := &Loop{Client: partdb.New(srv.URL, "tcp_x"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	l.unreported = []report{{id: 7, ok: true, message: "printed"}}
+func TestFlushReports(t *testing.T) {
+	f, l := newFake(t)
+	l.unreported = []outcome{{id: "1", ok: true}, {id: "2", reason: "jam"}}
+	f.fail["/1/ack"] = http.StatusBadGateway
 	l.FlushReports(context.Background())
-	if len(got) != 1 || got[0] != "POST /en/agent-api/v1/jobs/7/result" || len(l.unreported) != 0 {
-		t.Errorf("sent %v, left %+v", got, l.unreported)
+	if len(l.unreported) != 0 || len(f.log()) != 2 {
+		t.Errorf("unreported %+v, calls %q", l.unreported, f.log())
 	}
 }
 
-// While pdb-print updates itself, jobs stay pending (not claimed and failed); they print afterwards.
-func TestPausedLeavesJobsPending(t *testing.T) {
-	f := &fakePartDB{jobs: jobs(j(7, "print"))}
-	var printed []int
-	l := newLoop(t, f, func(_ context.Context, jb partdb.Job) (string, error) {
-		printed = append(printed, jb.ID)
-		return "ok", nil
-	})
-	paused := true
-	l.Paused = func() bool { return paused }
-	l.tick(context.Background())
-	if len(printed) != 0 || len(f.results) != 0 {
-		t.Fatalf("while paused: printed %v, results %v", printed, f.results)
+func TestRemembersBoundedIDs(t *testing.T) {
+	var l Loop
+	for i := range rememberIDs + 5 {
+		l.remember(outcome{id: fmt.Sprint(i)})
 	}
-	paused = false
-	l.tick(context.Background())
-	if len(printed) != 1 || len(f.results) != 1 {
-		t.Errorf("after the pause: printed %v, results %v", printed, f.results)
+	if len(l.handled) != rememberIDs || len(l.order) != rememberIDs {
+		t.Errorf("%d ids, %d in order", len(l.handled), len(l.order))
 	}
+	if _, ok := l.handled["0"]; ok {
+		t.Error("oldest id kept")
+	}
+}
+
+// Retrying reports stops at the first failure and waits as long as Part-DB asks with Retry-After.
+func TestReportRetriesAreBounded(t *testing.T) {
+	f, l := newFake(t)
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	l.unreported = []outcome{{id: "1", ok: true}, {id: "2", ok: true}}
+	f.fail["/1/ack"] = http.StatusServiceUnavailable // Retry-After: 7
+	l.retryReports(context.Background())
+	if len(l.unreported) != 2 || len(f.log()) != 1 {
+		t.Fatalf("unreported %+v, calls %q", l.unreported, f.log())
+	}
+	now = now.Add(5 * time.Second)
+	l.retryReports(context.Background())
+	l.report(context.Background(), outcome{id: "1", ok: true}) // delivered again meanwhile
+	if len(f.log()) != 1 || len(l.unreported) != 2 {
+		t.Errorf("retried before Retry-After: %q, unreported %+v", f.log(), l.unreported)
+	}
+	now = now.Add(2 * time.Second)
+	l.retryReports(context.Background())
+	if len(l.unreported) != 0 || len(f.log()) != 3 {
+		t.Errorf("unreported %+v, calls %q", l.unreported, f.log())
+	}
+	// shutting down: nothing is sent, everything is kept
+	l.unreported = []outcome{{id: "3", ok: true}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l.retryReports(ctx)
+	if len(l.unreported) != 1 || len(f.log()) != 3 {
+		t.Errorf("after cancel: unreported %+v, calls %q", l.unreported, f.log())
+	}
+}
+
+// The bundle refuses reasons over 1000 characters; a long error is cut.
+func TestLongRejectReasonIsCut(t *testing.T) {
+	f, l := newFake(t)
+	l.Print = func(context.Context, partdb.PrintLabels) (partdb.PrintResult, error) {
+		return partdb.PrintResult{}, errors.New(strings.Repeat("ä", 1500))
+	}
+	f.push(printMsg("6"))
+	l.round(context.Background())
+	rej := f.only("POST /messages/6/reject")
+	if len(rej) != 1 {
+		t.Fatalf("calls: %q", f.log())
+	}
+	var body struct{ Reason string }
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(rej[0], "POST /messages/6/reject ")), &body); err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(body.Reason)); n != maxReason || !strings.HasSuffix(body.Reason, "…") {
+		t.Errorf("reason of %d characters", n)
+	}
+}
+
+// A message that arrived just as shutdown began is reserved for us: it is printed, not left to redelivery.
+func TestFetchedMessageIsHandledDuringShutdown(t *testing.T) {
+	f, l := newFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	l.Client.HTTP = &http.Client{Transport: cancelAfter{http.DefaultTransport, cancel}}
+	f.push(printMsg("9"))
+	l.reg = &remotemessenger.Registered{HeartbeatSeconds: 60}
+	l.reg.Client.Approved = true
+	l.nextHeartbeat = time.Now().Add(time.Minute)
+	l.round(ctx)
+	if len(f.only("POST /messages/9/ack")) != 1 {
+		t.Errorf("calls: %q", f.log())
+	}
+}
+
+// cancelAfter cancels a context once the first response has arrived.
+type cancelAfter struct {
+	rt     http.RoundTripper
+	cancel context.CancelFunc
+}
+
+func (c cancelAfter) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.rt.RoundTrip(r)
+	if err == nil && strings.HasSuffix(r.URL.Path, "/fetch") {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body = io.NopCloser(strings.NewReader(string(body)))
+		c.cancel()
+	}
+	return resp, err
 }

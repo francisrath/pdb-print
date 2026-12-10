@@ -20,8 +20,10 @@ transports, §10 security, §22 decisions); per-phase designs and plans live in 
 - **Pre-release: no backwards-compatibility code** (old config shapes, aliases, migration shims). Breaking config
   changes are fine; update `config.example.yaml` and the README instead.
 - Part-DB token: **read-only** API token (enough for `POST /api/labels/generate`).
-- Upstream: proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) and draft PRs
-  (print button → local agent, server-side agent jobs, Mercure push, MCP) await the maintainer. Part-DB-server
+- Upstream: proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625); the print button
+  (#1626) is merged. Server-side jobs go through the generic Remote Messenger bundle
+  (github.com/francisrath/remote-messenger-bundle, its README is the protocol spec; awaiting the maintainer's review);
+  Part-DB's `PrintLabels` message doesn't exist yet. Part-DB-server
   branches go to the `fork` remote only; nothing is pushed or posted upstream without the user's go-ahead.
 - Tag inbox (print parts tagged `print-label`) was **dropped** (2026-10-27): too much hassle.
 
@@ -36,7 +38,7 @@ transports, §10 security, §22 decisions); per-phase designs and plans live in 
 - **Transports** (`internal/transport/<kind>`, registered by config kind): `tcp`, `usb` (Linux usblp, Windows usbprint.sys, macOS via the helper `pdb-print-usb`), `ble` (Linux/Windows
   in-process, macOS via the helper), `bt` (Bluetooth Classic RFCOMM: Linux/Windows sockets, macOS via the helper), `serial` (RS-232).
 - **Sources**: CLI `print`, local HTTP API + web UI and setup wizard on `127.0.0.1:8631` (`/v1/handoff` for the
-  bookmarklet), hot folder (`internal/source/hotfolder`), server-side agent jobs (`internal/source/agentjobs`).
+  bookmarklet), hot folder (`internal/source/hotfolder`), server-side agent jobs (`internal/source/agentjobs`, over the Remote Messenger client in `internal/remotemessenger`).
 - **Other packages**: `config`, `partdb`, `render`, `printing` (the print service: per-printer lock, media, status,
   online), `discovery`, `try` (guided first print), `report`, `snmp`, `pdfgen` (test labels), `server`,
   `blecore`/`bleradio`/`blebridge` (shared Bluetooth code and the helper's stdin/stdout protocol).

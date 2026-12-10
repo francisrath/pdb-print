@@ -21,12 +21,13 @@ Which printers are tested on real hardware is in [printers.md](printers.md); how
   bookmarklet (a *top-level navigation* to the local agent, so Part-DB's CSP and Chrome's Local Network
   Access don't apply), a hot folder that prints `label_*.pdf` downloads, or the CLI. This works with a
   remote Part-DB too, because the agent fetches outbound.
-* **Upstream:** proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) with
-  four PRs from us: a Print button that hands labels to the local agent (#1626, merged 2026-12-07), server-side agent
-  jobs that an agent polls outbound, so printing works from any device and through NAT (#1627), instant
-  delivery via Mercure (#1628) and MCP print tools (#1653). The agent already speaks the job API and the
-  Mercure subscription; with an unpatched Part-DB that part stays off. **No printer-specific code lands in
-  Part-DB.**
+* **Upstream:** proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625). A
+  Print button that hands labels to the local agent is merged (#1626, 2026-12-07). Server-side jobs, so
+  printing works from any device and through NAT, go through the generic
+  [Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (awaiting the
+  maintainer's review): Part-DB dispatches a `print_labels` Messenger message to the agent, which fetches it
+  outbound. The agent already speaks the bundle's protocol; with a Part-DB without it that part stays off.
+  **No printer-specific code lands in Part-DB.**
 * Rendering uses **PDFium compiled to WebAssembly (go-pdfium + wazero)**: BSD/Apache-licensed, no cgo,
   sandboxed. On 32-bit ARM it runs poppler's `pdftoppm` as a separate process when installed (much faster
   there). MuPDF (AGPL) and GPL printer libraries are never linked; protocols are implemented clean-room
@@ -84,8 +85,7 @@ flowchart LR
   subgraph PDB["Part-DB server (AGPL)"]
     API["REST API<br/>/api/labels/generate"]
     BTN["Print button<br/>(draft PR #1626)"]
-    AJ["Agent API: agents, jobs<br/>(draft PR #1627)"]
-    HUB["Mercure hub<br/>(draft PR #1628)"]
+    AJ["Remote Messenger endpoints<br/>(bundle, planned)"]
   end
 
   subgraph Agent["pdb-print (MIT, Go, single binary)"]
@@ -111,9 +111,7 @@ flowchart LR
   UI --> BTN
   UI -. "creates job" .-> AJ
   Agent -- "outbound HTTPS<br/>Bearer token" --> API
-  Agent -- "heartbeat, poll, claim, result" --> AJ
-  HUB -- "SSE wake-up" --> Agent
-  AJ -- publish --> HUB
+  Agent -- "register, fetch (long poll), ack / reject" --> AJ
   TR --> P
 ```
 
@@ -123,9 +121,10 @@ flowchart LR
 |---|---|---|
 | CLI and daemon | `cmd/pdb-print` | `serve`, `print`, `render`, `printers`, `media`, `discover`, `report`, `try`, `pair`, `telemetry`, Windows `install`/`uninstall`. |
 | Config | `internal/config` | YAML config (§5.1); token in the OS keychain where there is one. |
-| Part-DB client | `internal/partdb` | `/api/labels/generate`, label profiles, token check; agent job API and Mercure subscriber. |
+| Part-DB client | `internal/partdb` | `/api/labels/generate`, label profiles, token check; Part-DB's `print_labels` message. |
 | Web UI + local API | `internal/server` | Connect Part-DB, printers, profile routes, test print, bookmarklet, `/v1/handoff`, setup wizard and setup window. |
 | Job sources | `internal/source/hotfolder`, `internal/source/agentjobs` | Hot folder; server-side agent jobs. |
+| Remote Messenger client | `internal/remotemessenger` | The bundle's wire protocol v1, nothing Part-DB-specific. |
 | Printing service | `internal/printing` | Per-printer lock, model and media resolution, rendering, dispatch to the driver, online state. |
 | Renderer | `internal/render` | PDF → 1-bit raster at native dots (§6). |
 | Drivers | `internal/driver/<family>` | Encode, send, pace and confirm; parse status (§7). |
@@ -175,62 +174,62 @@ sequenceDiagram
   A-->>U: small result page
 ```
 
-### 4.2 Server-side agent jobs (draft PRs #1627 and #1628)
+### 4.2 Server-side agent jobs (Remote Messenger)
 
-With a Part-DB that has the agent API (under `/<locale>/agent-api/v1`, like the KiCad API), Part-DB's
-Print buttons create a job for a printer the agent reported, from any device. The agent only connects
-outbound. Without the API (a 404 on the heartbeat) the loop stays idle and checks again every 5 minutes.
+Part-DB sends jobs to agents through the generic
+[Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (its README is the spec,
+including the wire protocol): Part-DB dispatches a `print_labels` Messenger message to one client, the
+bundle queues it in Part-DB's database, and the agent, which only connects outbound, fetches it over HTTPS.
+The endpoints live under `/remote-messenger/v1` and use the agent's API token. Without them (a 404 that
+isn't a protocol problem) the loop stays idle and checks again every 5 minutes.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as User (any device)
   participant P as Part-DB (remote)
-  participant H as Mercure hub
   participant A as Agent (behind NAT)
   participant PR as Printer
 
-  A->>P: POST agents/(uuid)/heartbeat with name, version, printers
-  P-->>A: poll_seconds, pending count, optional mercure offer
-  A->>H: subscribe (SSE, match the agent topic, subscriber token)
-  U->>P: click Print (printer from profile default or picker)
-  P->>P: store job (type print, profile and element ids)
-  P->>H: private update on the agent topic
-  H-->>A: event (wake-up only)
-  A->>P: GET agents/(uuid)/jobs
-  A->>P: POST jobs/(id)/claim (409 if taken)
+  A->>P: PUT clients/(uuid): name, version, capabilities [print_labels], metadata.printers
+  P-->>A: approved, long poll and redelivery settings, heartbeat interval
+  A->>P: POST clients/(uuid)/fetch (long poll, one message)
+  U->>P: click Print (printer from the client's metadata)
+  P->>P: dispatch PrintLabels to the client's queue
+  P-->>A: print_labels {printer, profile_id, element_type, element_ids}
   A->>P: POST /api/labels/generate with the agent token
   A->>PR: print
-  A->>P: POST jobs/(id)/result (done or failed, message)
+  A->>P: POST clients/(uuid)/messages/(id)/ack {result: {printer, pages, message}}<br/>or .../reject {reason, retry: false}
 ```
 
-* The heartbeat runs every `poll_seconds` (default 30 s, clamped to 5 s–10 min; once a minute at most while a
-  push subscription works, which keeps the agent shown online). It carries each printer's id, name, model,
-  media and `online` state.
-* A job holds `{profile_id, element_type, element_ids}`, not a PDF: the agent renders it through
-  `/api/labels/generate` with its owner's token. Only the owner (or, for an agent its owner shared, users
-  with `labels.create_labels`) can send jobs to it.
-* A job is claimed right before printing, and a claimed job is finished even during shutdown. Results
-  Part-DB didn't accept are retried every round (in memory only).
-* Mercure is a wake-up signal only: every event, and every reconnect, starts a normal poll round, so a
-  missed event can't lose a job. A subscription silent for 2 minutes is dropped and retried.
+* The agent registers again every `heartbeat_seconds` (60 s by default) with each printer's id, name,
+  model, media and `online` state in `metadata.printers`; Part-DB stores them as they are. The client UUID
+  is `agent_id` in the config, so a new token keeps the agent's identity (and its queue).
+* It long-polls one message at a time (up to `long_poll_max_seconds`, at most 45 s, and never past the
+  next heartbeat). Without long polling it fetches every `suggested_interval_seconds`.
+* A message holds `{printer, profile_id, element_type, element_ids}`, not a PDF: the agent renders it
+  through `/api/labels/generate` with its owner's token. Without a printer the agent's profile route
+  decides (§5.1; with one printer and no routes, that printer). The parser is lenient while Part-DB's side isn't written: ids as a string, a number or a list,
+  the profile as a number or a string, unknown fields ignored.
+* Delivery is at least once. The agent remembers the last 1000 message ids it handled and doesn't print a
+  redelivered one again, it only repeats the ack or reject. That memory doesn't survive a restart: a message
+  printed just before one whose ack didn't reach Part-DB is printed again. A print that runs longer than half of
+  `redeliver_after_seconds` extends the reservation. A fetched message is finished even during shutdown;
+  acks and rejects Part-DB didn't take are retried every round (in memory only), stopping at the first
+  failure and honouring `Retry-After`. Reject reasons are cut to the bundle's 1000 characters.
+* Failures are rejected without retry (`retry: false`), with the error as the reason: a label printed
+  minutes later surprises more than a failed job that the user sends again. Expired messages and other
+  message types are rejected too. During a self-update nothing is fetched, and a message that already
+  arrived is left reserved, so it comes again, with the same id, to the new version.
+* New clients that need an administrator's approval keep sending heartbeats and fetch nothing until then.
+  Registering and fetching back off: a 401 or 403 waits 5 minutes, `unsupported-protocol` an hour, a plain
+  404 (no Remote Messenger) 5 minutes, any other error its `Retry-After` or else 30 s.
 
 ### 4.3 Job states (Part-DB side)
 
-```mermaid
-stateDiagram-v2
-  [*] --> pending: Print clicked
-  pending --> claimed: agent claim (atomic)
-  pending --> cancelled: user cancel
-  claimed --> done: result ok
-  claimed --> failed: result failed
-  failed --> pending: Send again (new job)
-  done --> [*]
-  cancelled --> [*]
-```
-
-A claimed job without a result after 10 minutes shows as "unknown"; it is never re-queued automatically,
-so a label is never printed twice. Finished jobs older than 30 days are pruned.
+The bundle keeps no history: Part-DB learns a job's fate from the bundle's events
+(`MessageAcknowledgedEvent` with the agent's result, `MessageRejectedEvent` with its reason,
+`MessageExpiredEvent`), and how it shows them is Part-DB's choice.
 
 ---
 
@@ -248,7 +247,7 @@ instances:                         # the Part-DB to fetch labels from
     base_url: https://partdb.example.org
     # token: kept in the OS keychain; in the file (0600) only where there is none (Docker, headless)
     # pairing_key: signs bookmarklet handoffs
-agent_id: 3f0c…                    # random UUID for the agent job API, stable across token changes
+agent_id: 3f0c…                    # random UUID, the Remote Messenger client id; stable across token changes
 
 printers:
   - id: ql810
@@ -290,45 +289,12 @@ it reported in the last 30 s, or from the config's `media` fallback; it is check
 The proven case: a 29 × 46 mm portrait profile with CSS-rotated content on DK-22210 gives 306 cross-feed dots
 and 46 mm feed length, with no rotation needed.
 
-### 5.3 Upstream model (draft PR #1627)
+### 5.3 Upstream model
 
-Kept generic: no vendor, DPI or protocol fields. Printer data is stored as reported, without interpretation.
-
-```mermaid
-erDiagram
-  USER ||--o{ AGENT : owns
-  AGENT ||--o{ AGENT_JOB : receives
-  USER ||--o{ AGENT_JOB : creates
-  LABEL_PROFILE ||--o{ AGENT_JOB : "rendered with"
-
-  AGENT {
-    int id
-    string uuid "generated by the agent"
-    int owner_id
-    string name
-    string version
-    json printers "as reported, opaque"
-    bool shared "usable by others with create_labels"
-    datetime last_seen_at
-  }
-  AGENT_JOB {
-    int id
-    int agent_id
-    string printer "printer id as reported"
-    string type "print"
-    json payload "profile_id, element_type, element_ids"
-    string status "pending, claimed, done, failed, cancelled"
-    string message
-    int created_by
-    datetime created_at
-  }
-  LABEL_PROFILE {
-    string default_printer "printer id, optional"
-  }
-```
-
-No new permissions: registering an agent and sending it jobs needs `@labels.create_labels`, which a
-read-only token has. Agents and jobs are visible to their owner (and the sender, for shared agents).
+The client entity, its owner and the queues belong to the Remote Messenger bundle and the application
+(see its README). The agent's part is the registration: `capabilities: ["print_labels"]` and
+`metadata: {"printers": [{"id", "name", "model", "media", "online"}]}`, kept generic: no vendor, DPI or
+protocol fields, stored as reported without interpretation.
 
 ---
 
@@ -482,11 +448,11 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 * **Pre-flight:** before encoding, the agent reads the printer's status and compares the job's page size
   with the loaded media, so a wrong roll fails fast without wasting labels.
 * **No local queue:** a job runs while its caller waits; the per-printer lock serialises jobs. Retrying is
-  the caller's business (the bookmarklet page, Part-DB's "Send again", the hot folder's `failed/`). During
-  a self-update, pending agent jobs are left unclaimed until the new version runs.
-* **Reporting upstream:** the job result message (e.g. `MEDIA_MISMATCH: label is 29×46 mm (needs 29 mm
-  tape), printer has dk-22214 (12 mm tape) loaded`) and each printer's media and online state in the
-  heartbeat.
+  the caller's business (the bookmarklet page, sending the job again from Part-DB, the hot folder's
+  `failed/`). During a self-update, server-side jobs aren't fetched until the new version runs.
+* **Reporting upstream:** the reject reason (e.g. `MEDIA_MISMATCH: label is 29×46 mm (needs 29 mm
+  tape), printer has dk-22214 (12 mm tape) loaded`) or the ack result, and each printer's media and online
+  state in the registration.
 
 ---
 
@@ -521,18 +487,16 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 * **PDF parsing runs inside PDFium-wasm**, so a malicious PDF can't leave the wasm sandbox. (`pdftoppm`
   on 32-bit ARM parses natively; `pdftoppm: off` turns it off.)
 * The agent fetches documents only from its configured Part-DB, over verified TLS (plain HTTP only with
-  `allow_http` or for loopback); the same rule applies to the Mercure hub.
+  `allow_http` or for loopback); the same rule applies to the Remote Messenger endpoints.
 
 **Credentials**
 * A **read-only** Part-DB API token. Stored in the OS keychain (zalando/go-keyring: Windows Credential
   Manager, macOS Keychain, Secret Service); without one (Docker, headless, service) in the config file
   (0600) or `PDB_PRINT_TOKEN`.
 
-**Upstream (draft PRs)**
-* No new permission group: agent endpoints need `@labels.create_labels` and act only on agents owned by the
-  token's user. An agent sees only its own jobs.
-* Mercure: **private** updates on a per-agent topic carrying no document data; the subscriber token comes
-  with the heartbeat, is short-lived and limited to that topic.
+**Upstream (Remote Messenger)**
+* Authentication is Part-DB's API token firewall; the bundle's voters decide who may run a client and send
+  to it, and a client only ever sees its own queue. Messages carry ids, not documents.
 
 ---
 
@@ -540,25 +504,28 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 
 | Option | Verdict |
 |---|---|
-| **Short polling** of `agents/{uuid}/jobs` every `poll_seconds` (default 30 s); the heartbeat's `pending` count skips the listing when there is nothing | **Default.** Cheap on php-fpm: no held worker. |
-| **Mercure** (draft PR #1628): Part-DB publishes a private update per job; the agent subscribes with `?match=` (Mercure 1.x) | **Instant delivery** (under a second) when a hub is configured. The FrankenPHP image has a hub built in (the PR fixes its Caddyfile for Mercure 1.x); the Apache image needs a `dunglas/mercure` sidecar. |
-| Long-poll or SSE in PHP | Rejected: holds one of about 5 php-fpm workers per agent. |
-| WebSocket | Rejected: no benefit over SSE here. |
+| **Long poll** of the bundle's fetch endpoint (`long_poll_max_seconds`, 20 s by default; the server checks its queue once a second) | **Default.** Jobs arrive within about a second. Each waiting fetch holds a PHP worker, so hosts with few workers turn it down or off. |
+| **Short polling** every `suggested_interval_seconds` | When the server turns long polling off (`long_poll_max_seconds: 0`). |
+| Mercure or SSE wake-up | Not in the bundle's v1; on its roadmap as an optional wake-up. (Draft PR #1628 did this for the closed #1627.) |
+| WebSocket | Rejected: no benefit over long polling here. |
 
 ---
 
 ## 12. Upstream changes
 
 Proposal: [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) (posted 2026-10-27).
-Stacked PRs from `francisrath/Part-DB-server`: #1626 is merged, the drafts await the maintainer's review. All follow the
-`BrowserPluginSettings` pattern (settings class, default off, env override).
+#1626 is merged. The server-side drafts #1627, #1628 and #1653 were closed on 2026-12-08: the maintainer asked
+for a generic bundle outside Part-DB core instead, now the
+[Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle), linked on #1625 for his
+review. Part-DB's own PR (a `PrintLabels` message, the UI and permissions) follows once he agrees.
 
 | PR | Content |
 |---|---|
 | [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button (merged 2026-12-07) | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. Off by default: an admin enables it under System → Settings → Misc → Local print agent → "Enable local print agent" (`/label/agent` is a 404 until then). |
-| [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs | `Agent` and `AgentJob` entities, the agent API (§4.2), a "Print agents" page (printers, state, jobs, Send again, share), a default printer per label profile, and a printer picker in the label dialog. Works through NAT with polling. |
-| [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure | Private per-agent updates and subscriber tokens in the heartbeat; fixes the FrankenPHP Caddyfile for Mercure 1.x. |
-| [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP | MCP tools `print_labels` and `get_label_printing_options`, which create agent jobs. |
+| [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs (closed) | `Agent` and `AgentJob` entities and an agent API; replaced by the Remote Messenger bundle (§4.2). |
+| [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure (closed) | Push for #1627. |
+| [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP (closed) | MCP tools `print_labels` and `get_label_printing_options` on top of #1627. |
+| Planned | Part-DB on the bundle: a `PrintLabels` message (`print_labels`, §4.2), a printer picker fed by the clients' metadata, permissions. |
 
 **What stays out of Part-DB:** drivers, DPI, media catalogues, rasterisation, vendor names, Bluetooth/USB,
 discovery, installers.
@@ -671,11 +638,12 @@ message is free-form detail.
 Done (v0.1–v0.4.1, 2026-10 to 2026-11): renderer, bookmarklet handoff, hot folder, CLI, web UI and setup
 wizard with setup window, discovery, SNMP status, media from the loaded roll; drivers `brother` (QL, PT),
 `zpl`, `epl`, `tspl`, `escpos`, `dymo`, `cat`, `niimbot`, `phomemo`; transports `tcp`, `usb`, `serial`,
-`ble`, `bt`; agent job client with Mercure wake-up; Windows installer, service and self-update; Homebrew
+`ble`, `bt`; Remote Messenger client for server-side jobs; Windows installer, service and self-update; Homebrew
 cask; `.deb`; Docker; usage report; SBOM and build provenance.
 
 Next:
-* Upstream: answer the maintainer on #1625 and the draft PRs; adapt the agent to whatever API lands.
+* Upstream: the maintainer's review of the Remote Messenger bundle on #1625, then Part-DB's `PrintLabels`
+  PR; adapt the agent's message handling to what lands.
 * Hardware: test the untested families as testers or printers turn up (REGO RG-MTP80B, TSPL, EPL2,
   DYMO, P-touch raster, Phomemo).
 * Windows code signing (SignPath was declined; reapply later).
@@ -690,7 +658,7 @@ OAuth pairing.
 | Risk | Mitigation |
 |---|---|
 | Maintainer declines the upstream PRs or wants another shape | The agent is fully useful without them (bookmarklet, hot folder, CLI). PRs are small, opt-in and default-off. |
-| PHP holding connections exhausts php-fpm workers | Polling by default; Mercure for push; no long-poll. |
+| PHP holding connections exhausts php-fpm workers | The server caps long polls (`long_poll_max_seconds`) or turns them off; the agent then polls. |
 | Browser policy changes (Local Network Access, mixed content) | Top-level navigation isn't fetch-gated; server-side jobs need no browser → agent traffic at all. |
 | Unsigned Windows binaries | SmartScreen instructions in the README; signing once a programme accepts the project. |
 | GPL contamination | Implement from vendor references; `pdftoppm` only as an external process. |
@@ -708,7 +676,8 @@ OAuth pairing.
 Posted 2026-10-27 as [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625): an
 outbound "agent" channel for Part-DB, starting with direct label printing (Print button, agent jobs with a
 `type`, optional Mercure push), also argued for live UI updates, pick-by-light (#948, #274) and NAT-friendly
-event subscriptions (#1339). Implemented as the draft PRs in §12.
+event subscriptions (#1339). First drafted as PRs in Part-DB (§12); the server side now lives in the generic
+Remote Messenger bundle, as the maintainer asked.
 
 ---
 
@@ -723,7 +692,7 @@ event subscriptions (#1339). Implemented as the draft PRs in §12.
 | 5 | Tag inbox | **Dropped** (2026-10-27): tried (closed PR #5), too much hassle; remote printing goes through agent jobs |
 | 6 | Signing | macOS: Developer ID, notarised. Windows: unsigned for now (SignPath declined 2026-11-22) |
 | 7 | 32-bit ARM | Supported (`linux_armv6`, `.deb`), rendering with `pdftoppm`; 64-bit recommended |
-| 8 | Push on Part-DB | Mercure, off unless configured; FrankenPHP's built-in hub, or a sidecar for the Apache image |
+| 8 | Server-side jobs | Through the generic Remote Messenger bundle (long poll, at-least-once, the agent dedupes by message id); failed jobs are rejected without retry |
 | 9 | Name | `pdb-print` (repository and CLI; renamed from partdb-print-agent in 2026-11) |
 | 10 | Compatibility | Pre-release: no backwards-compatibility code; breaking config changes go in the release notes |
 | 11 | Label scale | **1:1** on every printer (2026-12-10, #91; DYMO labels wider than the 450's head are still scaled to it): the label profile leaves the unprintable edges clear, ink there is trimmed with a warning; only `allow_scaling` scales, a mismatched page, to the print area |

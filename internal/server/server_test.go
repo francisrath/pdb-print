@@ -474,20 +474,24 @@ func TestAgentJobsHooks(t *testing.T) {
 		t.Errorf("printers: %+v", ps)
 	}
 
-	var job partdb.Job
-	job.ID, job.Type, job.Printer = 7, "print", "ql"
-	job.Payload.ProfileID, job.Payload.ElementType, job.Payload.ElementIDs = 2, "part", "32"
-	res, err := h.srv.PrintJob(context.Background(), h.srv.config().Instances[0].ID, job)
-	if err != nil || !strings.Contains(res, "page(s)") {
-		t.Fatalf("print job: %q %v", res, err)
+	job := partdb.PrintLabels{Printer: "ql", ProfileID: 2, ElementType: "part", ElementIDs: "32"}
+	res, err := h.srv.PrintLabels(context.Background(), h.srv.config().Instances[0].ID, job)
+	if err != nil || res.Printer != "ql" || res.Pages != 1 || !strings.Contains(res.Message, "page(s)") {
+		t.Fatalf("print job: %+v %v", res, err)
 	}
 	<-h.jobs
 	if j := h.srv.jobs[0]; j.Source != "Part-DB job" || !strings.Contains(j.What, "part 32") {
 		t.Errorf("history: %+v", j)
 	}
 
+	job.Printer = "" // no printer: the profile's route, here the only printer
+	if res, err := h.srv.PrintLabels(context.Background(), h.srv.config().Instances[0].ID, job); err != nil || res.Printer != "ql" {
+		t.Fatalf("routed print job: %+v %v", res, err)
+	}
+	<-h.jobs
+
 	job.Printer = "gone"
-	if _, err := h.srv.PrintJob(context.Background(), h.srv.config().Instances[0].ID, job); err == nil || !strings.Contains(err.Error(), "gone") {
+	if _, err := h.srv.PrintLabels(context.Background(), h.srv.config().Instances[0].ID, job); err == nil || !strings.Contains(err.Error(), "gone") {
 		t.Errorf("unknown printer: %v", err)
 	}
 }

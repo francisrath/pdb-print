@@ -99,7 +99,7 @@ func TestWizardHappyPath(t *testing.T) {
 	h := newHarness(t)
 	var started []config.Instance
 	h.srv.OnInstance = func(in config.Instance) { started = append(started, in) }
-	partDB := partDBWith(t, h, map[string]http.HandlerFunc{"/en/agent-api/": agentAPI(http.StatusMethodNotAllowed)})
+	partDB := partDBWith(t, h, map[string]http.HandlerFunc{"/remote-messenger/": agentAPI(http.StatusMethodNotAllowed)})
 	wizardToTest(t, h, partDB)
 	wantRedirect(t, h.post("/setup/test", url.Values{"action": {"right"}}), "/setup/name")
 	if w := h.do("GET", "/setup/name", nil); !strings.Contains(w.Body.String(), "Receiving desk") {
@@ -234,7 +234,7 @@ func TestCutOffWithReportedMedia(t *testing.T) {
 
 func TestNoAgentAPIMessage(t *testing.T) {
 	h := newHarness(t)
-	wizardToTest(t, h, partDBWith(t, h, map[string]http.HandlerFunc{"/en/agent-api/": agentAPI(http.StatusNotFound)}))
+	wizardToTest(t, h, partDBWith(t, h, map[string]http.HandlerFunc{"/remote-messenger/": agentAPI(http.StatusNotFound)}))
 	if w := h.do("GET", "/setup/printer", nil); strings.Contains(w.Body.String(), "can't send print jobs") {
 		t.Errorf("printer page warns about the job API; the Print button doesn't need it: %s", w.Body)
 	}
@@ -405,10 +405,10 @@ func TestNameSaveOnce(t *testing.T) {
 	}
 }
 
-// A Part-DB whose print agent API can't be checked isn't promised to work.
+// A Part-DB that can't be checked for Remote Messenger isn't promised to work.
 func TestAgentAPIUnknown(t *testing.T) {
 	h := newHarness(t)
-	wizardToTest(t, h, partDBWith(t, h, map[string]http.HandlerFunc{"/en/agent-api/": agentAPI(http.StatusInternalServerError)}))
+	wizardToTest(t, h, partDBWith(t, h, map[string]http.HandlerFunc{"/remote-messenger/": agentAPI(http.StatusInternalServerError)}))
 	h.post("/setup/test", url.Values{"action": {"right"}})
 	h.post("/setup/name", url.Values{"name": {"Desk"}})
 	if body := h.do("GET", "/setup/done", nil).Body.String(); strings.Contains(body, "Part-DB now shows") || !strings.Contains(body, "couldn't check") {

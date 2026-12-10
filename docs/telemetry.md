@@ -41,7 +41,7 @@ One JSON document to `https://pdb-print-stats.cloudline.no/v1/report`:
 | `board` | `"Raspberry Pi 2 Model B"` | Raspberry Pi model (Linux device tree), else empty |
 | `install` | `"deb"` | how pdb-print was installed: `deb`, `brew`, `docker`, `windows` (setup.exe or `pdb-print install`), `zip` or `archive` |
 | `renderer` | `"pdftoppm"` | PDF renderer in use: `pdfium` or `pdftoppm` |
-| `agent_api` | `true` | the connected Part-DB has the print agent API (print jobs from Part-DB) |
+| `agent_api` | `true` | a connected Part-DB has Remote Messenger: the agent registered there at least once since it started (approved or not) |
 | `models` | `{"QL-810W": 1}` | configured printers per model, by device database id |
 | `models_unknown` | `0` | configured printers whose model isn't in the device database (only counted) |
 | `transports` | `{"tcp": 1, "usb": 1}` | configured printers per connection type |

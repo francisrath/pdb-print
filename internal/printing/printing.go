@@ -485,7 +485,7 @@ func (s *Service) Updating() bool { return s.updating.Load() > 0 }
 // printer to confirm. With dryRun set, the byte stream goes to that file instead.
 func (s *Service) Print(ctx context.Context, p *config.Printer, dryRun string, source Source) (_ *Result, err error) {
 	// fails only while Quiesce holds or waits for the gate: a job that waited until the update's
-	// restart would be lost (Part-DB doesn't re-queue a claimed job), a failed one is reported
+	// restart would be lost (a server-side job is redelivered only after its reservation runs out), a failed one is reported
 	if !s.gate.TryRLock() {
 		return nil, ErrUpdating
 	}

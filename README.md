@@ -217,13 +217,14 @@ An admin first switches the feature on (it is off by default): System → Settin
 "Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
 then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
 
-**Experimental:** with a Part-DB that has the proposed print job API (not in upstream Part-DB yet; the API may
-still change), `serve` also fetches print jobs from Part-DB: it reports
-its printers every 30 s, and Part-DB's Print buttons (from any device, also a phone) send jobs to them. Nothing
-to set up beyond the API token; the agent identifies itself with a random `agent_id` saved in the config.
-If Part-DB has a Mercure hub set up, jobs arrive within a second; otherwise they wait for the next 30 s poll.
-With an older Part-DB this stays off. The agent reports each printer's online state to Part-DB with every
-heartbeat.
+**Experimental:** print jobs from any device (also a phone) are proposed for Part-DB through the
+[Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (not in Part-DB yet; the
+message may still change). With a Part-DB that has it, `serve` registers with Part-DB as a client, reports its
+printers and their online state (every minute by default; Part-DB sets the interval), and waits for
+`print_labels` messages. With Part-DB's default long polling they arrive within about a second; if Part-DB turns
+long polling off, within its poll interval. Nothing to set up beyond the API token; the agent identifies itself with a random `agent_id` saved in
+the config. If Part-DB asks an administrator to approve new clients, jobs start once that is done. With a
+Part-DB without it this stays off.
 
 ## Command line
 

@@ -142,7 +142,7 @@ func (s *Server) setupPartDB(w http.ResponseWriter, r *http.Request) {
 		// already connected: check once whether it can send jobs, then on to the printer
 		if !d.APIChecked {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-			ok, err := partdb.FromInstance(cur).HasAgentAPI(ctx)
+			ok, err := partdb.FromInstance(cur).HasRemoteMessenger(ctx)
 			cancel()
 			d.NoAgentAPI, d.APIErr, d.APIChecked = err == nil && !ok, errText(err), true
 		}
@@ -181,7 +181,7 @@ func (s *Server) setupPartDBPost(w http.ResponseWriter, r *http.Request) {
 		fail(partDBError(err))
 		return
 	}
-	api, apiErr := c.HasAgentAPI(ctx)
+	api, apiErr := c.HasRemoteMessenger(ctx)
 	d.Instance, d.NoAgentAPI, d.APIErr, d.APIChecked = &in, apiErr == nil && !api, errText(apiErr), true
 	d.Notes = []string{fmt.Sprintf("Connected to Part-DB as %s.", tok.User.Name)}
 	if tok.Level > 1 {
