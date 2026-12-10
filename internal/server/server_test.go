@@ -938,3 +938,68 @@ func TestGuardLoopbackHosts(t *testing.T) {
 		})
 	}
 }
+
+// An agent that gets Part-DB only from PDB_PRINT_URL/PDB_PRINT_TOKEN (the Docker image) has no
+// instance in its config: it still needs a lasting pairing key for the connect link and handoffs.
+func TestEnvInstancePairingKey(t *testing.T) {
+	h := newHarness(t)
+	if err := h.srv.EnsureEnvPairingKey(); err != nil || h.srv.config().EnvPairingKey != "" {
+		t.Fatalf("key without PDB_PRINT_URL: %q %v", h.srv.config().EnvPairingKey, err)
+	}
+	t.Setenv("PDB_PRINT_URL", h.partdb.URL)
+	t.Setenv("PDB_PRINT_TOKEN", "tcp_test")
+	if page := h.do("GET", "/", nil).Body.String(); strings.Contains(page, "/label/agent#") {
+		t.Fatal("connect link before the key exists")
+	}
+	h.post("/routes", url.Values{"profile": {"2"}, "printer": {"ql"}})
+	handoff := func(key string) string {
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		q := url.Values{"src": {h.partdb.URL}, "type": {"part"}, "ids": {"32"}, "profile": {"2"}, "ts": {ts}}
+		q.Set("sig", sign(key, canonical(h.partdb.URL, "part", "32", "2", ts)))
+		return h.do("GET", "/v1/handoff?"+q.Encode(), nil).Body.String()
+	}
+	// no key saved yet (the save failed): a page signing with the empty key gets a click, no print
+	if body := handoff(""); !strings.Contains(body, "Print this label?") || strings.Contains(body, "Printed ✓") {
+		t.Fatalf("handoff signed with the empty key:\n%s", body)
+	}
+	if err := h.srv.EnsureEnvPairingKey(); err != nil {
+		t.Fatal(err)
+	}
+	key := h.srv.config().EnvPairingKey
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(key) {
+		t.Fatalf("key %q", key)
+	}
+	if err := h.srv.EnsureEnvPairingKey(); err != nil || h.srv.config().EnvPairingKey != key {
+		t.Fatalf("key changed: %q → %q %v", key, h.srv.config().EnvPairingKey, err)
+	}
+	if saved, _ := os.ReadFile(h.srv.CfgPath); !strings.Contains(string(saved), "env_pairing_key: "+key) {
+		t.Fatalf("key not saved:\n%s", saved)
+	}
+
+	page := h.do("GET", "/", nil).Body.String()
+	want := `href="` + h.partdb.URL + `/label/agent#url=http%3a%2f%2f127.0.0.1%3a8631&amp;key=` + key + `"`
+	if !strings.Contains(strings.ToLower(page), strings.ToLower(want)) {
+		t.Fatalf("no connect link %s on page:\n%s", want, page)
+	}
+
+	if body := handoff(key); !strings.Contains(body, "Printed ✓") {
+		t.Fatalf("signed handoff:\n%s", body)
+	}
+	<-h.jobs
+
+	h.post("/instance/rotate-key", nil)
+	rotated := h.srv.config().EnvPairingKey
+	if rotated == "" || rotated == key {
+		t.Fatalf("rotate: %q → %q (%s)", key, rotated, h.flash())
+	}
+	if body := handoff(key); !strings.Contains(body, "The signature doesn") {
+		t.Errorf("old key after rotation:\n%s", body)
+	}
+
+	// saving the connection in the web UI keeps the key, so the connected browser keeps working
+	h.post("/instance", url.Values{"base_url": {h.partdb.URL}, "token": {"tcp_test"}})
+	cfg := h.srv.config()
+	if len(cfg.Instances) != 1 || cfg.Instances[0].PairingKey != rotated || cfg.EnvPairingKey != "" {
+		t.Fatalf("after saving: instances %+v, env key %q (%s)", cfg.Instances, cfg.EnvPairingKey, h.flash())
+	}
+}
