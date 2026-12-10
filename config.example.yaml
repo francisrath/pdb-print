@@ -30,7 +30,7 @@ printers:
                                 # `pdb-print media`) is a fallback for when it reports none
     # media_allowed: [dk-22210, dk-22214, dk-11204]   # refuse other rolls (default: any the model takes)
     rotate: auto                # auto | 0 | 90 | 180 | 270 (clockwise)
-    # resolution: superfine    # QL-580N only: 300 dpi across the label, 600 dpi along the feed
+    # resolution: superfine    # QL-570/580N/700/800 series: 600 dpi along the feed, sharper but slower (default standard)
     cut: per_label              # per_label | last | none
     # SNMP (UDP 161, on by default) reports the loaded roll, errors and finished prints.
     # snmp_community: public    # if you changed it in the printer's web settings

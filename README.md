@@ -336,7 +336,8 @@ Windows and on macOS.
 On the network the agent reads the printer over SNMP (UDP 161) before each job: the loaded roll, errors
 (cover open, wrong media, empty) and, after sending, whether the label actually printed.
 `resolution: superfine` prints at 600 dpi along the tape (300 dpi across), for sharper small text, on the
-models whose device-database entry says they support it (QL-580N).
+models that support it (QL-570, QL-580N, QL-700, QL-800, QL-810W, QL-820NWB). It prints noticeably slower,
+so it is off by default.
 
 ### Brother P-touch
 

@@ -5,6 +5,8 @@
 # status_code = byte 4 of the 32-byte status reply; USB ids from each reference's USB appendix
 # (vendor 0x04F9), all also in linux-usb.org usb.ids. ieee1284_model and snmp_descr follow the
 # model name like the tested QLs (the references don't give them).
+# superfine: ESC i K bit 0x40 prints 600 dpi along the feed (`resolution: superfine`); the v6.00 reference names
+# the QL-570/580N/700, the QL-800 reference has it for its series (QL-810W printed 2026-12-10).
 models:
   - id: QL-800
     vendor: Brother
@@ -16,7 +18,7 @@ models:
     match: {status_code: 0x38, usb: ["04f9:209b"], ieee1284_model: QL-800}
     media: &dk [dk-22214, dk-22210, dk-22225, dk-22223, dk-n55224, dk-22205, dk-11204, dk-11201, dk-11208, dk-11209, dk-11202]
     # "The QL-800 does not support the compression mode." (Raster Command Reference p.33)
-    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_compression: true}
+    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_compression: true, superfine: true}
   - id: QL-810W
     vendor: Brother
     driver: brother
@@ -26,7 +28,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x39, usb: ["04f9:209c"], ieee1284_model: QL-810W, snmp_descr: "QL-810W"}
     media: *dk
-    quirks: &ql {min_lines: 150, max_lines: 11811, feed_margin: 35}
+    quirks: {<<: &ql {min_lines: 150, max_lines: 11811, feed_margin: 35}, superfine: true}
     tested: maintainer
     tested_note: TCP and SNMP status, 2026-10; USB on Linux, Windows 11 and macOS, 2026-11
   - id: QL-820NWB
@@ -38,7 +40,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x41, usb: ["04f9:209d"], ieee1284_model: QL-820NWB, snmp_descr: "QL-820NWB"}
     media: *dk
-    quirks: *ql
+    quirks: {<<: *ql, superfine: true}
 
   # untested: added from "Raster Command Reference QL-600/QL-710W/QL-720NW" v1.02, 2026-11-20.
   # TIFF compression on both (p.11); 720 pins, same DK tables as the QL-800.
@@ -86,7 +88,7 @@ models:
     transports: [usb]
     match: {status_code: 0x32, usb: ["04f9:2028"], ieee1284_model: QL-570}
     media: *dk
-    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_mode_switch: true, no_compression: true}
+    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_mode_switch: true, no_compression: true, superfine: true}
   - id: QL-580N
     vendor: Brother
     driver: brother
@@ -106,7 +108,7 @@ models:
     transports: [usb]
     match: {status_code: 0x35, usb: ["04f9:2042"], ieee1284_model: QL-700} # 0x2049 is its mass-storage mode
     media: *dk
-    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_mode_switch: true, no_compression: true, no_compression_cmd: true}
+    quirks: {min_lines: 150, max_lines: 11811, feed_margin: 35, no_mode_switch: true, no_compression: true, no_compression_cmd: true, superfine: true}
   - id: QL-1050
     vendor: Brother
     driver: brother
