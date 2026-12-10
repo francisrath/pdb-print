@@ -55,7 +55,8 @@ func (e *SizeError) Unwrap() error { return ErrSize }
 
 type Options struct {
 	WidthDots    int     // cross-feed (printhead) dots
-	LengthDots   int     // feed dots; 0 = keep the page's aspect ratio (continuous media)
+	LengthDots   int     // feed dots at the cross-feed DPI; 0 = derive from page dimensions
+	FeedScale    int     // feed DPI divided by cross-feed DPI; 0 or 1 = square dots
 	MediaWidthMM float64 // used by Rotate "auto" and CheckSize
 	// CheckSize refuses pages that don't fit the media: the cross-feed side must be within
 	// ±0.6 mm of MediaWidthMM and, for die-cut (MediaLengthMM > 0), the length within ±1 mm.
@@ -63,10 +64,9 @@ type Options struct {
 	MediaLengthMM float64
 	Rotate        string // "" or "auto", "0", "90", "180", "270" (clockwise)
 	Threshold     uint8  // luminance below this is black; 0 = 128
-	// ShiftXDots/ShiftYDots move the content on the label in the page's own frame (x right, y down) after
-	// rendering, whatever the rotation: the raster keeps its size, blank comes in on one side and the
-	// other side is cut off.
-	ShiftXDots, ShiftYDots int
+	// ShiftXDots/ShiftYDots are offsets at the cross-feed DPI in the page's own frame.
+	// Rotate and scale the offsets before rounding them to the raster's dots.
+	ShiftXDots, ShiftYDots float64
 }
 
 type Renderer struct {
@@ -271,16 +271,18 @@ func (r *Renderer) renderPage(doc references.FPDF_DOCUMENT, index int, o Options
 		return nil, err
 	}
 	img := threshold(buf.Buffer, stride.Stride, w, h, o.Threshold)
-	shift(img, int(rot), o.ShiftXDots, o.ShiftYDots)
+	shift(img, int(rot), o.ShiftXDots, o.ShiftYDots, o.FeedScale)
 	return img, nil
 }
 
 // shift moves img's content by (dx, dy) dots given in the page's frame, for a raster turned clockwise by q
 // quarter turns from it. White comes in behind; what moves past an edge is dropped.
-func shift(img *image.Gray, q, dx, dy int) {
+func shift(img *image.Gray, q int, x, y float64, feedScale int) {
 	for range ((q % 4) + 4) % 4 { // a page vector turned clockwise with the page: (x, y) -> (-y, x)
-		dx, dy = -dy, dx
+		x, y = -y, x
 	}
+	dx := int(math.Round(x))
+	dy := int(math.Round(y * float64(max(1, feedScale))))
 	if dx == 0 && dy == 0 {
 		return
 	}
@@ -335,9 +337,10 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 		return 0, 0, 0, &SizeError{WMM: wMM, HMM: hMM, Media: media}
 	}
 	// Render straight at the target dot size: resampling afterwards would smear QR modules.
-	w, h = o.WidthDots, o.LengthDots
+	feedScale := max(1, o.FeedScale)
+	w, h = o.WidthDots, o.LengthDots*feedScale
 	if h == 0 {
-		h = int(math.Round(feedMM * float64(w) / crossMM))
+		h = int(math.Round(feedMM * float64(w) * float64(feedScale) / crossMM))
 	}
 	if h <= 0 || h > 100000 {
 		return 0, 0, 0, fmt.Errorf("bad raster length %d", h)

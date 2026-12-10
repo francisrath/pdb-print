@@ -131,7 +131,9 @@ func (d *ql) validate(job *driver.Job) error {
 	default:
 		return fmt.Errorf("unknown cut mode %q", job.Cut)
 	}
-	maxLines := d.model.Quirk("max_lines", 11811)
+	feedScale := d.feedScale()
+	maxLines := d.model.Quirk("max_lines", 11811) * feedScale
+	maxLabelLines := m.PrintableLengthDots * feedScale
 	for i, p := range job.Pages {
 		w, h := p.Bounds().Dx(), p.Bounds().Dy()
 		if w > m.PrintableWidthDots {
@@ -142,12 +144,19 @@ func (d *ql) validate(job *driver.Job) error {
 			return &driver.Error{Code: driver.Unsupported,
 				Detail: fmt.Sprintf("page %d is %d dots long; continuous tape allows at most %d (1 m)", i+1, h, maxLines)}
 		}
-		if h == 0 || (m.Kind == devicedb.DieCut && h > m.PrintableLengthDots) {
+		if h == 0 || (m.Kind == devicedb.DieCut && h > maxLabelLines) {
 			return &driver.Error{Code: driver.MediaMismatch,
-				Detail: fmt.Sprintf("page %d is %d dots long, %s allows %d", i+1, h, m.ID, m.PrintableLengthDots)}
+				Detail: fmt.Sprintf("page %d is %d dots long, %s allows %d", i+1, h, m.ID, maxLabelLines)}
 		}
 	}
 	return nil
+}
+
+func (d *ql) feedScale() int {
+	if d.opts.Superfine {
+		return 2
+	}
+	return 1
 }
 
 func (d *ql) Encode(w io.Writer, job *driver.Job) error {
@@ -155,7 +164,7 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		return err
 	}
 	m := job.Media
-	minLines := d.model.Quirk("min_lines", 150)
+	minLines := d.model.Quirk("min_lines", 150) * d.feedScale()
 	raw := d.noCompression || d.model.QuirkBool("no_compression")
 	lineBytes := qlLineBytes
 	if d.model.HeadPins > 0 {
@@ -175,6 +184,9 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		various, expanded = 0x40, 0x08 // auto cut, cut at end
 	case "last":
 		expanded = 0x08
+	}
+	if d.opts.Superfine {
+		expanded |= 0x40 // QL-580N high resolution: 600 dpi along the feed direction
 	}
 	// flags: recover | quality | kind, width, length valid (same as the known-good reference)
 	kind, flags, margin := byte(0x0a), byte(0xce), uint16(d.model.Quirk("feed_margin", 35))

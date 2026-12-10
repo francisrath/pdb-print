@@ -96,7 +96,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x33, usb: ["04f9:2029"], ieee1284_model: QL-580N, snmp_descr: "QL-580N"}
     media: *dk
-    quirks: *ql
+    quirks: {<<: *ql, superfine: true}
   - id: QL-700
     vendor: Brother
     driver: brother

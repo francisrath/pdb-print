@@ -100,6 +100,8 @@ type Route struct {
 
 const KeyringService = "pdb-print"
 
+const ResolutionSuperfine = "superfine"
+
 type Printer struct {
 	ID        string    `yaml:"id"`
 	Name      string    `yaml:"name"`
@@ -113,6 +115,7 @@ type Printer struct {
 	Rotate       string   `yaml:"rotate"` // auto (default) | 0 | 90 | 180 | 270
 	Cut          string   `yaml:"cut"`    // per_label | last (QL) | none | chain, half (PT); see config.example.yaml
 	Threshold    uint8    `yaml:"threshold"`
+	Resolution   string   `yaml:"resolution,omitempty"` // standard (default) | superfine on supported models
 	// SNMP (UDP 161) reports the loaded roll and errors; network QLs give no status on 9100.
 	SNMPCommunity string `yaml:"snmp_community,omitempty"` // default "public"
 	NoSNMP        bool   `yaml:"no_snmp,omitempty"`
@@ -410,6 +413,15 @@ func (p *Printer) validate() error {
 	}
 	if !slices.Contains(m.Transports, p.Transport.Kind) {
 		return fmt.Errorf("%s connects over %s, not transport kind %q", m.ID, strings.Join(m.Transports, " or "), p.Transport.Kind)
+	}
+	switch p.Resolution {
+	case "", "standard":
+	case ResolutionSuperfine:
+		if !m.QuirkBool("superfine") {
+			return fmt.Errorf("%s does not support superfine resolution", m.ID)
+		}
+	default:
+		return fmt.Errorf("resolution %q must be standard or superfine", p.Resolution)
 	}
 	for _, id := range append([]string{p.FallbackMedia()}, p.MediaAllowed...) {
 		if id != "" && !slices.Contains(m.Media, id) {

@@ -18,6 +18,36 @@ import (
 
 var update = flag.Bool("update", false, "rewrite golden PNGs")
 
+func TestSuperfineLayout(t *testing.T) {
+	const maxPixels = 1 << 20
+	for _, tc := range []struct {
+		name       string
+		lengthDots int
+		wantHeight int
+	}{
+		{"continuous", 0, 980},
+		{"die-cut", 450, 900},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budget := maxPixels
+			o := Options{WidthDots: 294, LengthDots: tc.lengthDots, FeedScale: 2, Rotate: "90"}
+			rot, w, h, err := layout(50/mmPerPt, 30/mmPerPt, o, &budget, maxPixels)
+			if err != nil || rot != enums.FPDF_PAGE_ROTATION_90_CW || w != 294 || h != tc.wantHeight {
+				t.Fatalf("layout = rotation %v, %d×%d, %v; want 90°, 294×%d", rot, w, h, err, tc.wantHeight)
+			}
+		})
+	}
+	img := image.NewGray(image.Rect(0, 0, 6, 6))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	img.Pix[1*img.Stride+2] = 0
+	shift(img, 1, 0.8, 1, 2)
+	if img.GrayAt(1, 3).Y != 0 {
+		t.Fatal("rotated page offset should move one dot left and two feed dots down")
+	}
+}
+
 // testPDF builds a one-page PDF of wMM×hMM with a border, a 21×21 QR-like grid
 // of 1 mm modules and Helvetica text.
 func testPDF(wMM, hMM float64, text string) []byte {

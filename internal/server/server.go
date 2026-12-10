@@ -688,6 +688,7 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 				p.Threshold, p.SNMPCommunity, p.NoSNMP, p.AllowScaling = old.Threshold, old.SNMPCommunity, old.NoSNMP, old.AllowScaling
 				p.Mirror, p.UpsideDown, p.MediaAllowed, p.BlackMarkMM = old.Mirror, old.UpsideDown, old.MediaAllowed, old.BlackMarkMM
 				p.Offset = old.Offset
+				p.Resolution = old.Resolution
 				c.Printers[i] = p
 				return nil
 			}
