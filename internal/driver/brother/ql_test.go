@@ -403,6 +403,12 @@ func TestQLStatusSkipsStaleMessages(t *testing.T) {
 		t.Error("no reply to the request, but no error")
 	}
 
+	// an error message counts: it says what's wrong now
+	st, err = d.Status(context.Background(), &scripted{kind: "usb", replies: [][]byte{msg(12, 0x06, 0), msg(29, 0x02, 0)}})
+	if err != nil || st.Code == driver.OK {
+		t.Errorf("error message skipped: %+v %v", st, err)
+	}
+
 	// a garbled message is a comms error, never skipped as a leftover (and never "no read-back")
 	garbled := bytes.Repeat([]byte{0x55}, 32)
 	_, err = d.Status(context.Background(), &scripted{kind: "usb", replies: [][]byte{garbled}})
