@@ -713,7 +713,7 @@ event subscriptions (#1339). Implemented as the draft PRs in §12.
 | 8 | Push on Part-DB | Mercure, off unless configured; FrankenPHP's built-in hub, or a sidecar for the Apache image |
 | 9 | Name | `pdb-print` (repository and CLI; renamed from partdb-print-agent in 2026-11) |
 | 10 | Compatibility | Pre-release: no backwards-compatibility code; breaking config changes go in the release notes |
-| 11 | Label scale | **1:1** on every printer (2026-12-10, #91): the label profile leaves the unprintable edges clear, ink there is trimmed with a warning; only `allow_scaling` scales, a mismatched page, to the print area |
+| 11 | Label scale | **1:1** on every printer (2026-12-10, #91; DYMO labels wider than the 450's head are still scaled to it): the label profile leaves the unprintable edges clear, ink there is trimmed with a warning; only `allow_scaling` scales, a mismatched page, to the print area |
 
 ---
 
