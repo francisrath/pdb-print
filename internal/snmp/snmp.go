@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/francisrath/pdb-print/internal/devicedb"
@@ -38,9 +39,23 @@ type State struct {
 	Alerts    []int  // prtAlertCode values, 0s dropped
 }
 
-// Query reads the printer's state. Timeout applies per request.
-func Query(ctx context.Context, host, community string, timeout time.Duration) (*State, error) {
-	return withFallback(ctx, host, community, timeout, query)
+// Client reads one device over SNMP. It tries v2c first and falls back to v1 (the
+// QL-580N answers only v1), then keeps to the version that answered, so a v1 device
+// pays for the v2c timeout once per Client. Safe for concurrent use.
+type Client struct {
+	Host      string
+	Community string        // "" = "public"
+	Timeout   time.Duration // per request
+	Port      uint16        // 0 = 161
+
+	mu      sync.Mutex
+	version gosnmp.SnmpVersion
+	known   bool // version answered before
+}
+
+// Query reads the printer's state.
+func (c *Client) Query(ctx context.Context) (*State, error) {
+	return withFallback(ctx, c, query)
 }
 
 func query(g *gosnmp.GoSNMP) (*State, error) {
@@ -138,8 +153,8 @@ const oidSysDescr = "1.3.6.1.2.1.1.1.0"
 // Describe returns what a device says about itself, for discovery: the printer-MIB device
 // description (Brother: "Brother QL-810W") and sysDescr (Brother: the network card, e.g.
 // "Brother NC-36002w, Firmware …"), joined with "; ". Either may be missing.
-func Describe(ctx context.Context, host, community string, timeout time.Duration) (string, error) {
-	return withFallback(ctx, host, community, timeout, describe)
+func (c *Client) Describe(ctx context.Context) (string, error) {
+	return withFallback(ctx, c, describe)
 }
 
 func describe(g *gosnmp.GoSNMP) (string, error) {
@@ -161,10 +176,17 @@ func describe(g *gosnmp.GoSNMP) (string, error) {
 	return strings.Join(parts, "; "), nil
 }
 
-func withFallback[T any](ctx context.Context, host, community string, timeout time.Duration, read func(*gosnmp.GoSNMP) (T, error)) (T, error) {
+func withFallback[T any](ctx context.Context, c *Client, read func(*gosnmp.GoSNMP) (T, error)) (T, error) {
 	attempt := func(version gosnmp.SnmpVersion) (T, error) {
-		g := &gosnmp.GoSNMP{Target: host, Port: 161, Community: community, Version: version,
-			Timeout: timeout, Retries: 0, Context: ctx}
+		community, port := c.Community, c.Port
+		if community == "" {
+			community = "public"
+		}
+		if port == 0 {
+			port = 161
+		}
+		g := &gosnmp.GoSNMP{Target: c.Host, Port: port, Community: community, Version: version,
+			Timeout: c.Timeout, Retries: 0, Context: ctx}
 		if err := g.Connect(); err != nil {
 			var zero T
 			return zero, err
@@ -173,8 +195,24 @@ func withFallback[T any](ctx context.Context, host, community string, timeout ti
 		return read(g)
 	}
 
+	c.mu.Lock()
+	version, known := c.version, c.known
+	c.mu.Unlock()
+	if known {
+		value, err := attempt(version)
+		if err != nil {
+			return value, fmt.Errorf("snmp %s: %w", c.Host, err)
+		}
+		return value, nil
+	}
+	remember := func(v gosnmp.SnmpVersion) {
+		c.mu.Lock()
+		c.version, c.known = v, true
+		c.mu.Unlock()
+	}
 	value, v2Err := attempt(gosnmp.Version2c)
 	if v2Err == nil {
+		remember(gosnmp.Version2c)
 		return value, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -182,8 +220,9 @@ func withFallback[T any](ctx context.Context, host, community string, timeout ti
 	}
 	value, v1Err := attempt(gosnmp.Version1)
 	if v1Err != nil {
-		return value, fmt.Errorf("snmp %s: v2c: %w; v1: %w", host, v2Err, v1Err)
+		return value, fmt.Errorf("snmp %s: v2c: %w; v1: %w", c.Host, v2Err, v1Err)
 	}
+	remember(gosnmp.Version1)
 	return value, nil
 }
 
