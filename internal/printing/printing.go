@@ -183,6 +183,11 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		ShiftXDots:    offsetDots(p.Offset.X, m.DPI),
 		ShiftYDots:    offsetDots(p.Offset.Y, m.DPI),
 	}
+	feed := 1 // feed dots per cross-feed dot
+	if p.Resolution == config.ResolutionSuperfine {
+		feed = 2
+	}
+	opt.FeedScale = feed
 	var pages []*image.Gray
 	err := render.ErrPdftoppm
 	if s.Pdftoppm != nil {
@@ -207,7 +212,7 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 	var across, ends bool
 	for i, pg := range pages {
 		var a, e bool
-		pages[i], a, e = trimToPrintable(pg, m.PrintableWidthDots, m.PrintableLengthDots)
+		pages[i], a, e = trimToPrintable(pg, m.PrintableWidthDots, m.PrintableLengthDots*feed)
 		across, ends = across || a, ends || e
 	}
 	mm := func(full, printable int) float64 { return float64(full-printable) / 2 / float64(m.DPI) * 25.4 }
@@ -225,8 +230,8 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 	return pages, warnings, nil
 }
 
-// offsetDots is a print offset in whole dots at dpi.
-func offsetDots(mm float64, dpi int) int { return int(math.Round(mm * float64(dpi) / 25.4)) }
+// offsetDots converts millimetres to dots before the renderer rounds the offset.
+func offsetDots(mm float64, dpi int) float64 { return mm * float64(dpi) / 25.4 }
 
 // flip mirrors img in place left-right (h) and/or top-bottom (v); both = turned 180°.
 func flip(img *image.Gray, h, v bool) {
@@ -321,6 +326,7 @@ func CheckDrivers(cfg *config.Config) error {
 
 func options(p *config.Printer) driver.Options {
 	return driver.Options{Host: p.Transport.Host, SNMPCommunity: p.SNMPCommunity, NoSNMP: p.NoSNMP, Darkness: p.Darkness, BlackMarkMM: p.BlackMarkMM, FeedMM: p.FeedMM,
+		Superfine:   p.Resolution == config.ResolutionSuperfine,
 		OffsetXDots: p.Adjust.XDots, OffsetYDots: p.Adjust.YDots, PrintWidthDots: p.Adjust.PrintWidthDots}
 }
 
