@@ -315,6 +315,9 @@ func (d *ql) waitSNMP(ctx context.Context, timeout time.Duration) (bool, error) 
 		if prob := ss.Problem(); prob != nil {
 			return false, prob
 		}
+		if !ss.Progress {
+			return false, nil // no printing progress to wait for
+		}
 		switch {
 		case ss.Printing:
 			active, idle = true, 0

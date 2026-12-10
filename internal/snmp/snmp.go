@@ -34,6 +34,7 @@ type State struct {
 	Down      bool // hrDeviceStatus = down(5)
 	Printing  bool // hrPrinterStatus printing(4), or other(1) = BUSY while cutting
 	Idle      bool // hrPrinterStatus idle(3)
+	Progress  bool // hrPrinterStatus answered: Printing and Idle mean something (the QL-580N lacks it)
 	Display   string
 	MediaName string // e.g. `29mm / 1.1"`
 	Alerts    []int  // prtAlertCode values, 0s dropped
@@ -71,6 +72,7 @@ func query(g *gosnmp.GoSNMP) (*State, error) {
 		case oidDeviceStatus:
 			s.Down = num(v) == 5
 		case oidPrinterState:
+			s.Progress = v.Type == gosnmp.Integer
 			s.Idle, s.Printing = num(v) == 3, num(v) == 4 || num(v) == 1
 		case oidDisplay:
 			s.Display = strings.TrimSpace(str(v))

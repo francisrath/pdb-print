@@ -285,7 +285,8 @@ func TestQLPrintWithoutSNMP(t *testing.T) {
 // Over SNMP, a job sent to an idle printer is confirmed when it goes printing → idle.
 func TestQLPrintConfirmsViaSNMP(t *testing.T) {
 	d := newQLForTest(t)
-	seq := []snmp.State{{Printing: true}, {Idle: true}, {Idle: true}, {Idle: true}, {Idle: true}, {Idle: true}}
+	printing, idle := snmp.State{Progress: true, Printing: true}, snmp.State{Progress: true, Idle: true}
+	seq := []snmp.State{printing, idle, idle, idle, idle, idle}
 	d.query = func(context.Context) (*snmp.State, error) {
 		s := seq[0]
 		if len(seq) > 1 {
@@ -300,11 +301,26 @@ func TestQLPrintConfirmsViaSNMP(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	// busy before sending: printing seen may be another job's
-	seq = []snmp.State{{Printing: true}, {Idle: true}, {Idle: true}, {Idle: true}, {Idle: true}, {Idle: true}}
+	seq = []snmp.State{printing, idle, idle, idle, idle, idle}
 	st.Idle = false
 	res, err = d.Print(context.Background(), &silentTCP{}, qlJob(t, st))
 	if err != nil || res.Confirmed {
 		t.Fatalf("busy before sending: %+v %v", res, err)
+	}
+}
+
+// A printer without hrPrinterStatus (QL-580N over SNMP v1) gives no progress: the job is
+// reported unconfirmed right away instead of after the whole timeout.
+func TestQLPrintWithoutSNMPProgress(t *testing.T) {
+	d := newQLForTest(t)
+	d.query = func(context.Context) (*snmp.State, error) {
+		return &snmp.State{Model: "Brother QL-580N", MediaName: `29mm / 1.1"`}, nil
+	}
+	d.poll = time.Hour
+	st := &driver.Status{Code: driver.OK, Via: "snmp"}
+	res, err := d.Print(context.Background(), &silentTCP{}, qlJob(t, st))
+	if err != nil || res.Confirmed || res.Message != "sent (unconfirmed: printer didn't report printing)" {
+		t.Fatalf("%+v %v", res, err)
 	}
 }
 

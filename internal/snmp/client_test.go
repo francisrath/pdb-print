@@ -120,7 +120,7 @@ func TestClientVersions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if s.Model != "Brother QL-580N" || s.MediaName != `29mm / 1.1"` {
+				if s.Model != "Brother QL-580N" || s.MediaName != `29mm / 1.1"` || s.Progress {
 					t.Errorf("got %+v", s)
 				}
 			}
