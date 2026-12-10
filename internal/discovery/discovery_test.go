@@ -436,6 +436,22 @@ func TestESCPOSID(t *testing.T) {
 	}
 }
 
+// An answer left unread in the printer (GS r, DLE EOT, GS I) isn't taken for the maker.
+func TestESCPOSIDDropsStaleAnswer(t *testing.T) {
+	for _, stale := range []string{"\x00", "\x12", "_MTP80B\x00"} {
+		f := &escposFake{answers: map[byte]string{66: "_REGO\x00", 67: "_MTP80B\x00"}, out: []byte(stale)}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("after stale %q: %q", stale, got)
+		}
+	}
+	for _, late := range []string{"\x00", "\x12"} { // after the drain, together with the maker
+		f := &escposFake{answers: map[byte]string{66: late + "_REGO\x00", 67: "_MTP80B\x00"}}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("late %q: %q", late, got)
+		}
+	}
+}
+
 func TestLANSubnets(t *testing.T) {
 	pfx := func(s ...string) []netip.Prefix {
 		var ps []netip.Prefix

@@ -468,7 +468,6 @@ func identifyUSB(ctx context.Context, db *devicedb.DB, c Candidate) (Candidate, 
 		return c, "", err
 	}
 	defer t.Close()
-	t.SetReadTimeout(1500 * time.Millisecond)
 	id, answered := escposID(t)
 	switch {
 	case !answered:
@@ -488,6 +487,19 @@ func identifyUSB(ctx context.Context, db *devicedb.DB, c Candidate) (Candidate, 
 // either part left out when it has none, and whether it answered at all. Answers are "_text\x00" (some
 // printers leave out the "_"); "_\x00" means it has no such value.
 func escposID(t io.ReadWriter) (string, bool) {
+	// drop an answer nobody read (an earlier job's or program's): it would be taken for the maker
+	timeout := func(d time.Duration) {
+		if s, ok := t.(driver.ReadTimeoutSetter); ok {
+			s.SetReadTimeout(d)
+		}
+	}
+	timeout(200 * time.Millisecond)
+	for range 64 {
+		if n, _ := t.Read(make([]byte, 64)); n == 0 {
+			break
+		}
+	}
+	timeout(1500 * time.Millisecond)
 	answered := false
 	var parts []string
 	for _, n := range []byte{66, 67} {
@@ -499,6 +511,8 @@ func escposID(t io.ReadWriter) (string, bool) {
 		for !bytes.Contains(got, []byte{0}) && len(got) < 256 {
 			k, err := t.Read(buf)
 			got = append(got, buf[:k]...)
+			// a late status answer (GS r, DLE EOT: the RG-MTP80B's can come after the drain) is a control byte
+			got = bytes.TrimLeftFunc(got, func(r rune) bool { return r < ' ' })
 			if err != nil {
 				break
 			}
