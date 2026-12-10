@@ -33,6 +33,10 @@ var errSilent = fmt.Errorf("%w: the printer doesn't answer: is it on? If a print
 // answer is already waiting, so a quiet link needn't cost a whole read timeout.
 const drainWait = 200 * time.Millisecond
 
+// spareWait is how long to wait for the answers to repeated GS r requests (RG-MTP80B: up to 315 ms
+// after the first, measured over USB). Only a job that had to ask again can need it.
+const spareWait = time.Second
+
 const maxBand = 256 // raster lines per GS v 0 (some printers choke on more)
 
 // Status bits (Epson DLE EOT): n=1 printer, n=2 offline cause, n=4 paper sensor.
@@ -300,6 +304,7 @@ func (d *escpos) await(ctx context.Context, t driver.Transport, rs *replies, res
 	warned := false
 	reply := func(b byte) bool { return gsrReply(b) || dleEOTReply(b) }
 	p := make([]byte, 1)
+	again := 0 // GS r requests beyond the first
 	for {
 		now := time.Now()
 		switch {
@@ -349,6 +354,7 @@ func (d *escpos) await(ctx context.Context, t driver.Transport, rs *replies, res
 			case b&gsrNearEnd != 0 && !slices.Contains(res.Warnings, nearEnd):
 				res.Warnings = append(res.Warnings, nearEnd)
 			}
+			dropSpares(t, rs, again)
 			return true, nil
 		}
 		switch {
@@ -360,10 +366,42 @@ func (d *escpos) await(ctx context.Context, t driver.Transport, rs *replies, res
 			time.Sleep(time.Millisecond) // (0, nil): no answer, don't spin
 		}
 		if time.Now().After(nextPoll) {
-			if _, err := t.Write([]byte{0x10, 0x04, 0x02}); err != nil {
-				return false, d.dropped(err, i, i+1, n)
+			// GS r again too: the RG-MTP80B drops its answer when a poll arrives just as it is about to
+			// give it. dropSpares reads the answers that weren't needed.
+			for _, q := range [][]byte{{0x10, 0x04, 0x02}, {0x1D, 0x72, 0x01}} {
+				if _, err := t.Write(q); err != nil {
+					return false, d.dropped(err, i, i+1, n)
+				}
 			}
+			again++
 			nextPoll = time.Now().Add(d.poll)
+		}
+	}
+}
+
+// dropSpares reads up to n more GS r answers, so that none is taken for the next label's. The printer may
+// have dropped some, so it stops after spareWait. A read error ends it: this label has printed, and the
+// next write or read reports a lost connection.
+func dropSpares(t driver.Transport, rs *replies, n int) {
+	if n == 0 {
+		return
+	}
+	if s, ok := t.(driver.ReadTimeoutSetter); ok {
+		s.SetReadTimeout(drainWait)
+		defer s.SetReadTimeout(0)
+	}
+	p := make([]byte, 1)
+	for end := time.Now().Add(spareWait); n > 0 && time.Now().Before(end); {
+		got, err := t.Read(p)
+		switch {
+		case got > 0:
+			if rs.take(p[0], gsrReply) {
+				n--
+			}
+		case err == nil:
+			time.Sleep(time.Millisecond) // (0, nil): nothing yet, don't spin
+		case !isTimeout(err) || errors.Is(err, driver.ErrNoReadback):
+			return
 		}
 	}
 }

@@ -24,6 +24,7 @@ const (
 	idBufLen       = 4094     // Microsoft: larger buffers fail on some printers
 	ioctlTimeout   = 2 * time.Second
 	writeChunk     = 64 << 10
+	readChunk      = 4096 // a multiple of every bulk packet size (64, 512, 1024)
 
 	// usbprint.h; the GET calls fill only the first byte of their DWORD
 	ioctlGetProtocol        = 0x220044 // IOCTL_USBPRINT_GET_PROTOCOL
@@ -104,6 +105,7 @@ type winDevice struct {
 	h        windows.Handle
 	deadline time.Time
 	restore  uint32 // protocol to switch back to on Close; 0 = none
+	rest     []byte // read from the printer, not yet returned by Read
 }
 
 // openPrinter opens a device for a job. Windows starts an interface that also speaks IPP over USB
@@ -209,11 +211,22 @@ func (d *winDevice) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	if len(d.rest) > 0 {
+		n := copy(p, d.rest)
+		d.rest = d.rest[n:]
+		return n, nil
+	}
 	timeout := time.Duration(-1)
 	if !d.deadline.IsZero() {
 		timeout = max(time.Until(d.deadline), 0)
 	}
-	return d.do(timeout, func(n *uint32, o *windows.Overlapped) error { return windows.ReadFile(d.h, p, n, o) })
+	// A whole USB packet at a time: one longer than the buffer (two status replies sent together, RG-MTP80B)
+	// fails the read and is lost.
+	b := make([]byte, readChunk)
+	n, err := d.do(timeout, func(n *uint32, o *windows.Overlapped) error { return windows.ReadFile(d.h, b, n, o) })
+	c := copy(p, b[:n])
+	d.rest = b[c:n]
+	return c, err
 }
 
 func (d *winDevice) SetReadDeadline(t time.Time) error {

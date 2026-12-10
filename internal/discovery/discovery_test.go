@@ -394,6 +394,83 @@ func TestBluetooth(t *testing.T) {
 	}
 }
 
+// escposFake answers GS I 66 (maker) and GS I 67 (model) like the REGO RG-MTP80B over USB; nothing else.
+type escposFake struct {
+	answers map[byte]string
+	out     []byte
+}
+
+func (f *escposFake) Write(p []byte) (int, error) {
+	if len(p) == 3 && p[0] == 0x1d && p[1] == 'I' {
+		f.out = append(f.out, f.answers[p[2]]...)
+	}
+	return len(p), nil
+}
+
+func (f *escposFake) Read(p []byte) (int, error) {
+	if len(f.out) == 0 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	n := copy(p, f.out)
+	f.out = f.out[n:]
+	return n, nil
+}
+
+func TestESCPOSID(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		answers  map[byte]string
+		want     string
+		answered bool
+	}{
+		{"rego", map[byte]string{66: "_REGO\x00", 67: "MTP80B\x00"}, "REGO MTP80B", true},
+		{"model only", map[byte]string{67: "MTP58\x00"}, "MTP58", true},
+		{"nothing to say", map[byte]string{66: "_\x00", 67: "_\x00"}, "", true}, // Epson: an empty field is "_" NUL
+		{"silent", nil, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, answered := escposID(&escposFake{answers: tc.answers}); got != tc.want || answered != tc.answered {
+				t.Errorf("got %q, %v; want %q, %v", got, answered, tc.want, tc.answered)
+			}
+		})
+	}
+}
+
+// An answer left unread in the printer (GS r, DLE EOT, GS I) isn't taken for the maker.
+func TestESCPOSIDDropsStaleAnswer(t *testing.T) {
+	for _, stale := range []string{"\x00", "\x12", "_MTP80B\x00"} {
+		f := &escposFake{answers: map[byte]string{66: "_REGO\x00", 67: "_MTP80B\x00"}, out: []byte(stale)}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("after stale %q: %q", stale, got)
+		}
+	}
+	for _, late := range []string{"\x00", "\x12"} { // after the drain, together with the maker
+		f := &escposFake{answers: map[byte]string{66: late + "_REGO\x00", 67: "_MTP80B\x00"}}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("late %q: %q", late, got)
+		}
+	}
+}
+
+// statusStream answers every read with a status byte.
+type statusStream struct{ reads int }
+
+func (*statusStream) Write(p []byte) (int, error) { return len(p), nil }
+func (f *statusStream) Read(p []byte) (int, error) {
+	if f.reads++; f.reads > 5000 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	p[0] = 0x12
+	return 1, nil
+}
+
+func TestESCPOSIDEndsOnStatusStream(t *testing.T) {
+	f := &statusStream{}
+	if got, answered := escposID(f); got != "" || answered || f.reads > 1000 {
+		t.Errorf("got %q, %v after %d reads", got, answered, f.reads)
+	}
+}
+
 func TestLANSubnets(t *testing.T) {
 	pfx := func(s ...string) []netip.Prefix {
 		var ps []netip.Prefix

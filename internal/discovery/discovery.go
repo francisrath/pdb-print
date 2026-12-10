@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"regexp"
@@ -420,10 +421,14 @@ func TransportLine(c Candidate) string {
 	return fmt.Sprintf("transport: {kind: tcp, host: %s}", c.Host)
 }
 
-// Identify asks a network printer what it is with Zebra's ~HI. Call it only after the user said
-// yes: a printer that isn't a Zebra may print the few bytes as a page. The reply names the model
-// and its dots per mm; reply is the raw answer ("" when there was none).
+// Identify asks a printer what it is: a network printer with Zebra's ~HI (the reply names the model and
+// its dots per mm), a USB printer with ESC/POS GS I (maker and model). Call it only after the user said
+// yes: a printer that speaks another language may print the few bytes as a page. reply is the raw answer
+// ("" when there was none).
 func Identify(ctx context.Context, db *devicedb.DB, c Candidate) (Candidate, string, error) {
+	if c.Kind == "usb" {
+		return identifyUSB(ctx, db, c)
+	}
 	port := c.Port
 	if port == 0 {
 		port = 9100
@@ -455,4 +460,68 @@ func Identify(ctx context.Context, db *devicedb.DB, c Candidate) (Candidate, str
 	}
 	c.setModel(m)
 	return c, string(reply), nil
+}
+
+func identifyUSB(ctx context.Context, db *devicedb.DB, c Candidate) (Candidate, string, error) {
+	t := usb.New(c.Device)
+	if err := t.Open(ctx); err != nil {
+		return c, "", err
+	}
+	defer t.Close()
+	id, answered := escposID(t)
+	switch {
+	case !answered:
+		return c, "", errors.New("no answer to the ESC/POS identify query (GS I): not an ESC/POS printer, or one that doesn't support it")
+	case id == "":
+		return c, "", errors.New("the printer answered the ESC/POS identify query (GS I) without a maker or model: pick its model by hand")
+	}
+	m, ok := db.ModelByESCPOSID(id)
+	if !ok {
+		return c, id, fmt.Errorf("a printer we don't know yet answered: %q", id)
+	}
+	c.setModel(m)
+	return c, id, nil
+}
+
+// escposID asks an ESC/POS printer for its maker and model (GS I 66, GS I 67) and returns "maker model",
+// either part left out when it has none, and whether it answered at all. Answers are "_text\x00" (some
+// printers leave out the "_"); "_\x00" means it has no such value.
+func escposID(t io.ReadWriter) (string, bool) {
+	// drop an answer nobody read (an earlier job's or program's): it would be taken for the maker
+	timeout := func(d time.Duration) {
+		if s, ok := t.(driver.ReadTimeoutSetter); ok {
+			s.SetReadTimeout(d)
+		}
+	}
+	timeout(200 * time.Millisecond)
+	for range 64 {
+		if n, _ := t.Read(make([]byte, 64)); n == 0 {
+			break
+		}
+	}
+	timeout(1500 * time.Millisecond)
+	answered := false
+	var parts []string
+	for _, n := range []byte{66, 67} {
+		if _, err := t.Write([]byte{0x1d, 'I', n}); err != nil {
+			return "", false
+		}
+		var got []byte
+		buf := make([]byte, 64)
+		for read := 0; !bytes.Contains(got, []byte{0}) && read < 256; {
+			k, err := t.Read(buf)
+			read += k
+			got = append(got, buf[:k]...)
+			// a late status answer (GS r, DLE EOT: the RG-MTP80B's can come after the drain) is a control byte
+			got = bytes.TrimLeftFunc(got, func(r rune) bool { return r < ' ' })
+			if err != nil {
+				break
+			}
+		}
+		answered = answered || len(got) > 0
+		if s, _, _ := bytes.Cut(got, []byte{0}); len(bytes.TrimPrefix(s, []byte("_"))) > 0 {
+			parts = append(parts, strings.TrimSpace(string(bytes.TrimPrefix(s, []byte("_")))))
+		}
+	}
+	return strings.Join(parts, " "), answered
 }
