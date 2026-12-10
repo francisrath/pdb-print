@@ -335,6 +335,8 @@ Over the network (port 9100), or USB on Linux through the `usblp` driver (add th
 Windows and on macOS.
 On the network the agent reads the printer over SNMP (UDP 161) before each job: the loaded roll, errors
 (cover open, wrong media, empty) and, after sending, whether the label actually printed.
+`resolution: superfine` prints at 600 dpi along the tape (300 dpi across), for sharper small text, on the
+models whose device-database entry says they support it (QL-580N).
 
 ### Brother P-touch
 
