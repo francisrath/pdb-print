@@ -57,12 +57,18 @@ type Media struct {
 	AnySize bool `yaml:"any_size"`
 }
 
-// PrintableWidthMM is the width of the print area across the media.
+// PrintableWidthMM is the width of the print area across the media, at the dots per mm the
+// renderer uses (WidthDots over WidthMM when set), so fitting and rendering agree.
 func (m *Media) PrintableWidthMM() float64 {
-	if m.DPI <= 0 || m.PrintableWidthDots <= 0 {
+	switch {
+	case m.PrintableWidthDots <= 0:
 		return m.WidthMM
+	case m.WidthDots > 0 && m.WidthMM > 0:
+		return float64(m.PrintableWidthDots) * m.WidthMM / float64(m.WidthDots)
+	case m.DPI > 0:
+		return float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
 	}
-	return float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
+	return m.WidthMM
 }
 
 // DefaultGapMM is the gap sent for die-cut media that don't give theirs: the common 3 mm. Gap-sensing

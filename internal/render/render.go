@@ -381,6 +381,9 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 	if h == 0 {
 		h = int(math.Round(feedMM * float64(w) * float64(feedScale) / crossMM))
 	}
+	if o.AnySize {
+		return rot, w, h, take(budget, max(w, o.WidthDots), h, maxPixels) // padded to the media width
+	}
 	return rot, w, h, take(budget, w, h, maxPixels)
 }
 

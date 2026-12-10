@@ -436,6 +436,13 @@ func TestLayoutAnySize(t *testing.T) {
 	if _, _, _, err := layout(1/mmPerPt, 200/mmPerPt, paper, &budget, budget); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("1×200 mm page with budget for 1000 padded rows: %v, want too large", err)
 	}
+	// A page scaled to the print area is padded too, and charged for that.
+	scaled := paper
+	scaled.CheckSize = false
+	budget = 640 * 864
+	if _, w, _, err := layout(100/mmPerPt, 150/mmPerPt, scaled, &budget, budget); err != nil || w != 576 || budget != 0 {
+		t.Errorf("100×150 mm scaled: width %d, budget left %d, %v; want 576, 0", w, budget, err)
+	}
 	img := image.NewGray(image.Rect(0, 0, 2, 1))
 	if got := pad(img, paper); got.Bounds().Dx() != 640 || got.Pix[319] != 0 || got.Pix[0] != 255 {
 		t.Errorf("pad: width %d, pix[319] %d, pix[0] %d", got.Bounds().Dx(), got.Pix[319], got.Pix[0])
