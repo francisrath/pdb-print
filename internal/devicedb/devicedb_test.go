@@ -224,7 +224,7 @@ func TestCatModels(t *testing.T) {
 			t.Errorf("%s: %+v", id, m)
 		}
 		if m.Quirk("ble_service", 0) != 0xae30 || m.Quirk("ble_write", 0) != 0xae01 || m.Quirk("ble_notify", 0) != 0xae02 ||
-			m.Quirk("ble_gap_ms", 0) != 10 || m.Quirk("feed_lines", 0) != 80 || !m.QuirkBool("darkness") || !m.QuirkBool("needs_status") {
+			m.Quirk("ble_gap_ms", 0) != 10 || m.Quirk("feed_lines", 0) != 40 || !m.QuirkBool("darkness") || !m.QuirkBool("needs_status") {
 			t.Errorf("%s quirks: %v", id, m.Quirks)
 		}
 	}
