@@ -45,6 +45,13 @@ func TestIsPrinterSignature(t *testing.T) {
 		{"just ids", []byte{0xf9, 0x04, 0x9c, 0x20}, false},
 		{"empty", nil, false},
 		{"shorter than a triple", []byte{7, 1}, false},
+		// captured 2026-12-10 on macOS; the serial number is replaced by X's of the same length
+		{"captured QL-810W", []byte{
+			0xf9, 0x04, 0x9c, 0x20, // 04f9:209c
+			0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, 0x58, // serial number
+			0x00, 0x00, 0x00, // device
+			0x07, 0x01, 0x02, 0x07, 0x01, 0x04, 0xff, 0x01, 0x00, // raster, IPP over USB, vendor specific
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := IsPrinterSignature(tc.sig); got != tc.want {
