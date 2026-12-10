@@ -198,6 +198,24 @@ func TestRoutePrefersExactInstance(t *testing.T) {
 	}
 }
 
+func TestRouteFallsBackToOnlyPrinter(t *testing.T) {
+	one := &Config{Printers: []Printer{{ID: "ql"}}}
+	if r, ok := one.Route("default", 4); !ok || r.Printer != "ql" || r.Profile != 4 {
+		t.Errorf("one printer, no route: got %+v, %v; want printer ql", r, ok)
+	}
+	routed := &Config{Printers: []Printer{{ID: "ql"}}, Routes: []Route{{Profile: 4, Printer: "other"}}}
+	if r, _ := routed.Route("default", 4); r.Printer != "other" {
+		t.Errorf("a route must win over the only-printer fallback, got %q", r.Printer)
+	}
+	two := &Config{Printers: []Printer{{ID: "ql"}, {ID: "zebra"}}}
+	if _, ok := two.Route("default", 4); ok {
+		t.Error("two printers and no route must not pick one")
+	}
+	if _, ok := (&Config{}).Route("default", 4); ok {
+		t.Error("no printers must give no route")
+	}
+}
+
 func TestHotFolderPath(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	for in, want := range map[string]string{

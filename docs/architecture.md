@@ -22,7 +22,7 @@ Which printers are tested on real hardware is in [printers.md](printers.md); how
   Access don't apply), a hot folder that prints `label_*.pdf` downloads, or the CLI. This works with a
   remote Part-DB too, because the agent fetches outbound.
 * **Upstream:** proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) with
-  four draft PRs from us: a Print button that hands labels to the local agent (#1626), server-side agent
+  four PRs from us: a Print button that hands labels to the local agent (#1626, merged 2026-12-07), server-side agent
   jobs that an agent polls outbound, so printing works from any device and through NAT (#1627), instant
   delivery via Mercure (#1628) and MCP print tools (#1653). The agent already speaks the job API and the
   Mercure subscription; with an unpatched Part-DB that part stays off. **No printer-specific code lands in
@@ -548,12 +548,12 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 ## 12. Upstream changes
 
 Proposal: [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) (posted 2026-10-27).
-Stacked draft PRs from `francisrath/Part-DB-server`, awaiting the maintainer's review. All follow the
+Stacked PRs from `francisrath/Part-DB-server`: #1626 is merged, the drafts await the maintainer's review. All follow the
 `BrowserPluginSettings` pattern (settings class, default off, env override).
 
 | PR | Content |
 |---|---|
-| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. |
+| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button (merged 2026-12-07) | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. Off by default: an admin enables it under System → Settings → Misc → Local print agent → "Enable local print agent" (`/label/agent` is a 404 until then). |
 | [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs | `Agent` and `AgentJob` entities, the agent API (§4.2), a "Print agents" page (printers, state, jobs, Send again, share), a default printer per label profile, and a printer picker in the label dialog. Works through NAT with polling. |
 | [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure | Private per-agent updates and subscriber tokens in the heartbeat; fixes the FrankenPHP Caddyfile for Mercure 1.x. |
 | [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP | MCP tools `print_labels` and `get_label_printing_options`, which create agent jobs. |
@@ -622,7 +622,8 @@ ships only as a Docker image.
   `agent_id`. A printer's identity upstream is (agent, printer id).
 * The Part-DB side picks the printer: the job's printer, else the profile's default printer (an id; each
   user's own agent reporting it wins, then shared agents), else the picker.
-* Locally, `routes` map a label profile to a printer for the bookmarklet and the CLI.
+* Locally, `routes` map a label profile to a printer for the bookmarklet, Part-DB's Print button and the CLI. With no
+  route and only one printer, every profile goes to that printer.
 
 ---
 

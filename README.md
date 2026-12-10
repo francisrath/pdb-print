@@ -141,9 +141,8 @@ docker run --rm --network host --stop-timeout 130 \
   -v pdb-print:/home/nonroot/.config/pdb-print \
   ghcr.io/francisrath/pdb-print:latest
 ```
-The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`. New
-releases are published under both names until v0.5.0, then only as `ghcr.io/francisrath/pdb-print`,
-so switch to the new name.
+The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`, which
+gets no new releases. If you still run the old name, switch to `ghcr.io/francisrath/pdb-print`.
 On stop, the agent lets a print in progress finish (up to 2 minutes), hence `--stop-timeout 130`.
 The web UI binds loopback only, so `--network host` makes it reachable at `http://127.0.0.1:8631`
 on the host (and lets it find network printers). Until Part-DB is connected, the setup wizard is
@@ -207,14 +206,16 @@ and saves the result as `offset_mm`.
 <p align="center"><img src="docs/images/web-ui.png" width="700" alt="The pdb-print web UI: Part-DB connected with a read-only token; three printers (a Brother QL-810W and a Zebra GK420d on the network, both OK with their media, and a Niimbot B21S on a serial port that is not plugged in), each with a Test print button; two label profiles mapped to printers, each with a bookmarklet to drag to the bookmarks bar"></p>
 
 In the web UI (`pdb-print serve`, `http://127.0.0.1:8631`): connect Part-DB, add printers, map label
-profiles to printers, then drag the generated bookmarklet to your bookmarks bar. On a part or
+profiles to printers (with a single printer every profile goes to it), then drag the generated bookmarklet to your bookmarks bar. On a part or
 storage-location page in Part-DB, clicking it opens a small window that prints the label. The bookmarklet
 signs each request with a per-install key, so other websites can't print through the agent without a
 click. Part-DB may run anywhere: the agent fetches the label from Part-DB itself.
 
-A proposed Part-DB change adds a Print button and printer icons to Part-DB itself (draft, see
-[#1625](https://github.com/Part-DB/Part-DB-server/issues/1625)). With such a Part-DB, click
-"Connect Part-DB's print button to this agent" in the UI once; the button then works like the bookmarklet.
+Part-DB itself has a Print button and printer icons since
+[#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) (merged 2026-12-07, in the next Part-DB release).
+An admin first switches the feature on (it is off by default): System → Settings → Misc → Local print agent →
+"Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
+then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
 
 **Experimental:** with a Part-DB that has the proposed print job API (not in upstream Part-DB yet; the API may
 still change), `serve` also fetches print jobs from Part-DB: it reports
@@ -240,7 +241,7 @@ pdb-print report                                          # a file for a GitHub 
 ```
 
 `--printer` may be left out of `print --profile` when the config maps that profile to a printer (the web
-UI does). Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
+UI does), or when only one printer is set up. Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
 `pdb-print` with no command lists every command and flag.
 
 The config (YAML) is `<OS config dir>/pdb-print/config.yaml` (the Debian package uses
