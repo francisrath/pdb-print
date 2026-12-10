@@ -52,6 +52,8 @@ func TestIsPrinterSignature(t *testing.T) {
 			0x00, 0x00, 0x00, // device
 			0x07, 0x01, 0x02, 0x07, 0x01, 0x04, 0xff, 0x01, 0x00, // raster, IPP over USB, vendor specific
 		}, true},
+		// captured 2026-12-10 on macOS; it has no serial number
+		{"captured REGO RG-MTP80B", []byte{0x83, 0x04, 0x20, 0x57, 0x00, 0x00, 0x00, 0x07, 0x01, 0x02}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := IsPrinterSignature(tc.sig); got != tc.want {
