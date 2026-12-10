@@ -281,7 +281,7 @@ geometry, print area and offsets, unprintable edges and the models that take it.
 
 | Part-DB (`LabelOptions`) | Agent use |
 |---|---|
-| `width`, `height` (mm) = PDF page size | Matched against the loaded media. Continuous: one side must be the tape width (±0.6 mm); that side becomes cross-feed and the page is turned if needed (`rotate: auto`), the other side is the length. Die-cut: width ±0.6 mm and length ±1 mm. A label that doesn't fit is refused with `MEDIA_MISMATCH`, unless `allow_scaling: true`. |
+| `width`, `height` (mm) = PDF page size | Matched against the loaded media. Continuous: one side must be the tape width (±0.6 mm); that side becomes cross-feed and the page is turned if needed (`rotate: auto`), the other side is the length. Die-cut: width ±0.6 mm and length ±1 mm. Receipt paper: any page with a side within the print area. A label that doesn't fit is refused with `MEDIA_MISMATCH`, unless `allow_scaling: true`. |
 | `supported_element` | Validates the handoff's element type. |
 | `lines`, `additional_css`, barcode and picture types | Opaque; rendered by Part-DB. |
 
@@ -340,7 +340,9 @@ PDF ──► PDFium (wasm) or pdftoppm ──► page at exact head dots ──
 
 1. **Size the target exactly, 1:1.** Cross-feed dots = the whole media width × model dpi (QL 29 mm → 343);
    the feed axis likewise, or the page's aspect ratio on continuous media. A page scaled because it doesn't
-   match (`allow_scaling`) is fitted to the print area instead (QL 29 mm → 306). The page is
+   match (`allow_scaling`) is fitted to the print area instead (QL 29 mm → 306). Receipt paper (`any_size`
+   media) takes any page that fits its print area at true size, centred, long side across when it fits
+   (29×46 mm on 80 mm paper → 368×232). The page is
    rendered straight to that size, never rendered large and resampled, because resampling smears QR
    modules.
 2. **No anti-aliasing** (PDFium's no-smooth text/image/path flags, plus print mode), so barcodes stay

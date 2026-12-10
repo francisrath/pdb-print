@@ -906,3 +906,41 @@ func TestGeneratedLabelsOnPrintArea(t *testing.T) {
 		}
 	}
 }
+
+// Receipt paper has no label size: a 29×46 mm label prints at true size with its long side across,
+// centred in the print area, without allow_scaling.
+func TestRenderTrueSizeOnPaper(t *testing.T) {
+	db := devicedb.Default()
+	model, _ := db.Model("ESCPOS-80")
+	var paper *devicedb.Media
+	for _, md := range db.MediaFor(model) {
+		if md.ID == "paper-80" {
+			paper = &md
+		}
+	}
+	if paper == nil {
+		t.Fatal("no paper-80")
+	}
+	s, _ := logged(t)
+	p := &config.Printer{ID: "pos", Model: "ESCPOS-80"}
+	pages, warnings, err := s.render(pdfgen.Page(29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S"), p, paper)
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("%v %q", err, warnings)
+	}
+	pg := pages[0]
+	if b := pg.Bounds(); b.Dx() != 576 || b.Dy() != 232 {
+		t.Fatalf("page %d×%d dots, want 576×232 (the print area × 29 mm)", b.Dx(), b.Dy())
+	}
+	first, last := -1, -1
+	for x := 0; x < 576; x++ {
+		if pg.GrayAt(x, 116).Y < 128 {
+			if first < 0 {
+				first = x
+			}
+			last = x
+		}
+	}
+	if first < 102 || first > 106 || last < 469 || last > 473 { // 368 dots (46 mm) centred: 104..471
+		t.Errorf("ink spans x %d..%d, want about 104..471", first, last)
+	}
+}

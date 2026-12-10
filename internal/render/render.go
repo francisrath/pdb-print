@@ -65,8 +65,12 @@ type Options struct {
 	// ±0.6 mm of MediaWidthMM and, for die-cut (MediaLengthMM > 0), the length within ±1 mm.
 	CheckSize     bool
 	MediaLengthMM float64
-	Rotate        string // "" or "auto", "0", "90", "180", "270" (clockwise)
-	Threshold     uint8  // luminance below this is black; 0 = 128
+	// AnySize media (receipt paper) have no label size: a page whose side fits the print area
+	// (FitWidthDots, or WidthDots) prints at true size, centred, its long side across when that fits
+	// (Rotate "auto"). Only a page that fits nowhere is checked and scaled as usual.
+	AnySize   bool
+	Rotate    string // "" or "auto", "0", "90", "180", "270" (clockwise)
+	Threshold uint8  // luminance below this is black; 0 = 128
 	// ShiftXDots/ShiftYDots are offsets at the cross-feed DPI in the page's own frame.
 	// Rotate and scale the offsets before rounding them to the raster's dots.
 	ShiftXDots, ShiftYDots float64
@@ -273,9 +277,28 @@ func (r *Renderer) renderPage(doc references.FPDF_DOCUMENT, index int, o Options
 	if err != nil {
 		return nil, err
 	}
-	img := threshold(buf.Buffer, stride.Stride, w, h, o.Threshold)
+	img := pad(threshold(buf.Buffer, stride.Stride, w, h, o.Threshold), o)
 	shift(img, int(rot), o.ShiftXDots, o.ShiftYDots, o.FeedScale)
 	return img, nil
+}
+
+// pad centres a true-size page on any-size media on a white raster of the media width, so the
+// offset shifts it and the print area trims it like any other page.
+func pad(img *image.Gray, o Options) *image.Gray {
+	width := o.WidthDots
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if !o.AnySize || w >= width {
+		return img
+	}
+	out := image.NewGray(image.Rect(0, 0, width, h))
+	for i := range out.Pix {
+		out.Pix[i] = 255
+	}
+	x0 := (width - w) / 2
+	for y := 0; y < h; y++ {
+		copy(out.Pix[y*out.Stride+x0:], img.Pix[y*img.Stride:y*img.Stride+w])
+	}
+	return out
 }
 
 // shift moves img's content by (dx, dy) dots given in the page's frame, for a raster turned clockwise by q
@@ -333,6 +356,11 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 	}
 	matches := math.Abs(crossMM-o.MediaWidthMM) <= widthToleranceMM &&
 		(o.MediaLengthMM == 0 || math.Abs(feedMM-o.MediaLengthMM) <= devicedb.LengthToleranceMM)
+	if !matches && o.AnySize && o.MediaWidthMM > 0 {
+		if r, cross, feed, ok := anySize(wMM, hMM, rot, o); ok {
+			return r, cross, feed, take(budget, max(cross, o.WidthDots), feed, maxPixels) // padded to the media width
+		}
+	}
 	if o.CheckSize && !matches {
 		media := fmt.Sprintf("%g mm", o.MediaWidthMM)
 		if o.MediaLengthMM > 0 {
@@ -353,13 +381,56 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 	if h == 0 {
 		h = int(math.Round(feedMM * float64(w) * float64(feedScale) / crossMM))
 	}
+	if o.AnySize {
+		return rot, w, h, take(budget, max(w, o.WidthDots), h, maxPixels) // padded to the media width
+	}
+	return rot, w, h, take(budget, w, h, maxPixels)
+}
+
+// take takes a w×h raster from *budget, failing once the PDF exceeds maxPixels in total.
+func take(budget *int, w, h, maxPixels int) error {
 	if h <= 0 || h > 100000 {
-		return 0, 0, 0, fmt.Errorf("bad raster length %d", h)
+		return fmt.Errorf("bad raster length %d", h)
 	}
 	if *budget -= w * h; *budget < 0 {
-		return 0, 0, 0, fmt.Errorf("PDF too large to rasterise (over %d megapixels in total)", maxPixels>>20)
+		return fmt.Errorf("PDF too large to rasterise (over %d megapixels in total)", maxPixels>>20)
 	}
-	return rot, w, h, nil
+	return nil
+}
+
+// anySize lays out a wMM×hMM page at true size on any-size media (Options.AnySize): the long side
+// across when it fits the print area and the rotation is "auto", else the side rot puts across.
+// ok is false when that side doesn't fit; the page is then checked and scaled as usual.
+func anySize(wMM, hMM float64, rot enums.FPDF_PAGE_ROTATION, o Options) (r enums.FPDF_PAGE_ROTATION, cross, feed int, ok bool) {
+	dotsPerMM := float64(o.WidthDots) / o.MediaWidthMM
+	area := float64(o.WidthDots)
+	if o.FitWidthDots > 0 {
+		area = float64(o.FitWidthDots)
+	}
+	area = area/dotsPerMM + widthToleranceMM
+	if o.Rotate == "" || o.Rotate == "auto" {
+		long, short := enums.FPDF_PAGE_ROTATION_NONE, enums.FPDF_PAGE_ROTATION_270_CW // 270: as rotation()
+		if hMM > wMM {
+			long, short = short, long
+		}
+		switch {
+		case max(wMM, hMM) <= area:
+			rot = long
+		case min(wMM, hMM) <= area:
+			rot = short
+		default:
+			return 0, 0, 0, false
+		}
+	}
+	crossMM, feedMM := wMM, hMM
+	if rot == enums.FPDF_PAGE_ROTATION_90_CW || rot == enums.FPDF_PAGE_ROTATION_270_CW {
+		crossMM, feedMM = hMM, wMM
+	}
+	if crossMM > area {
+		return 0, 0, 0, false
+	}
+	cross = min(int(math.Round(crossMM*dotsPerMM)), o.WidthDots)
+	return rot, cross, int(math.Round(feedMM * dotsPerMM * float64(max(1, o.FeedScale)))), true
 }
 
 // threshold converts BGRx pixels to pure black/white. No dithering: barcodes stay hard-edged.

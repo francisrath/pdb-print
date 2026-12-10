@@ -15,9 +15,13 @@ const (
 )
 
 // Fits reports whether a w×h mm label page prints on m, turned if needed: continuous media
-// needs one side to match the width (length free), die-cut media both sides.
+// needs one side to match the width (length free), die-cut media both sides, any-size media
+// (receipt paper) one side within the print area.
 func (m *Media) Fits(wMM, hMM float64) bool {
 	near := func(a, b, tol float64) bool { return math.Abs(a-b) <= tol }
+	if m.AnySize && min(wMM, hMM) <= m.PrintableWidthMM()+WidthToleranceMM {
+		return true
+	}
 	if m.Kind != DieCut || m.LengthMM == 0 {
 		return near(wMM, m.WidthMM, WidthToleranceMM) || near(hMM, m.WidthMM, WidthToleranceMM)
 	}

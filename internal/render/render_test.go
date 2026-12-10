@@ -400,3 +400,51 @@ func TestLayoutOneToOne(t *testing.T) {
 		}
 	}
 }
+
+// On any-size media (receipt paper) a page that fits the print area prints at true size, its long
+// side across when that fits, even with CheckSize on; one that matches the paper is 1:1 as usual.
+func TestLayoutAnySize(t *testing.T) {
+	paper := Options{WidthDots: 640, FitWidthDots: 576, MediaWidthMM: 80, CheckSize: true, AnySize: true}
+	for _, tc := range []struct {
+		name     string
+		rotate   string
+		wMM, hMM float64
+		rot      enums.FPDF_PAGE_ROTATION
+		w, h     int
+	}{
+		{"portrait label: long side across", "", 29, 46, enums.FPDF_PAGE_ROTATION_270_CW, 368, 232},
+		{"landscape label", "", 46, 29, enums.FPDF_PAGE_ROTATION_NONE, 368, 232},
+		{"long label: short side across", "", 29, 84, enums.FPDF_PAGE_ROTATION_NONE, 232, 672},
+		{"print-area width", "", 72, 40, enums.FPDF_PAGE_ROTATION_NONE, 576, 320},
+		{"paper width: 1:1", "", 80, 50, enums.FPDF_PAGE_ROTATION_NONE, 640, 400},
+		{"fixed rotation kept", "0", 29, 46, enums.FPDF_PAGE_ROTATION_NONE, 232, 368},
+	} {
+		o := paper
+		o.Rotate = tc.rotate
+		budget := 1 << 30
+		rot, w, h, err := layout(tc.wMM/mmPerPt, tc.hMM/mmPerPt, o, &budget, budget)
+		if err != nil || rot != tc.rot || w != tc.w || h != tc.h {
+			t.Errorf("%s: rot %d %d×%d %v, want rot %d %d×%d", tc.name, rot, w, h, err, tc.rot, tc.w, tc.h)
+		}
+	}
+	budget := 1 << 30
+	if _, _, _, err := layout(100/mmPerPt, 90/mmPerPt, paper, &budget, budget); !errors.Is(err, ErrSize) {
+		t.Errorf("100×90 on 80 mm paper: %v, want ErrSize", err)
+	}
+	// The budget is charged for the raster padded to the paper width, not just the page's own dots.
+	budget = 640 * 1000
+	if _, _, _, err := layout(1/mmPerPt, 200/mmPerPt, paper, &budget, budget); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Errorf("1×200 mm page with budget for 1000 padded rows: %v, want too large", err)
+	}
+	// A page scaled to the print area is padded too, and charged for that.
+	scaled := paper
+	scaled.CheckSize = false
+	budget = 640 * 864
+	if _, w, _, err := layout(100/mmPerPt, 150/mmPerPt, scaled, &budget, budget); err != nil || w != 576 || budget != 0 {
+		t.Errorf("100×150 mm scaled: width %d, budget left %d, %v; want 576, 0", w, budget, err)
+	}
+	img := image.NewGray(image.Rect(0, 0, 2, 1))
+	if got := pad(img, paper); got.Bounds().Dx() != 640 || got.Pix[319] != 0 || got.Pix[0] != 255 {
+		t.Errorf("pad: width %d, pix[319] %d, pix[0] %d", got.Bounds().Dx(), got.Pix[319], got.Pix[0])
+	}
+}
