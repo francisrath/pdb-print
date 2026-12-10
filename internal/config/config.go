@@ -33,6 +33,10 @@ type Config struct {
 	Pdftoppm string `yaml:"pdftoppm,omitempty"`
 	// AgentID identifies this agent to Part-DB's print job API (a random UUID, generated once).
 	AgentID string `yaml:"agent_id,omitempty"`
+	// EnvPairingKey is the pairing key of the instance that PDB_PRINT_URL defines (a Docker agent
+	// without instances in the config): generated once, so Part-DB's print button stays connected
+	// across restarts. Saving an instance in the web UI moves it there.
+	EnvPairingKey string `yaml:"env_pairing_key,omitempty"`
 	// UpdateCheck: false stops the daily look at GitHub for a newer release (default on; the web UI
 	// and the log say when one is out).
 	UpdateCheck *bool `yaml:"update_check,omitempty"`
@@ -311,10 +315,17 @@ func (c *Config) Instance(id string) (*Instance, error) {
 	return &cp, nil
 }
 
+// FromEnv reports whether PDB_PRINT_URL defines the instance: no instance is configured and the
+// variable is set.
+func (c *Config) FromEnv() bool {
+	return len(c.Instances) == 0 && os.Getenv("PDB_PRINT_URL") != ""
+}
+
 func (c *Config) findInstance(id string) (*Instance, error) {
 	switch {
-	case len(c.Instances) == 0 && os.Getenv("PDB_PRINT_URL") != "" && (id == "" || id == "env"):
-		in := &Instance{ID: "env", BaseURL: os.Getenv("PDB_PRINT_URL"), AllowHTTP: os.Getenv("PDB_PRINT_ALLOW_HTTP") == "1"}
+	case c.FromEnv() && (id == "" || id == "env"):
+		in := &Instance{ID: "env", BaseURL: os.Getenv("PDB_PRINT_URL"), AllowHTTP: os.Getenv("PDB_PRINT_ALLOW_HTTP") == "1",
+			PairingKey: c.EnvPairingKey}
 		if err := in.validate(); err != nil {
 			return nil, fmt.Errorf("PDB_PRINT_URL: %w", err)
 		}

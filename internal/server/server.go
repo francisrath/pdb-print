@@ -430,7 +430,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		in = &cfg.Instances[0]
 	} else if env, err := cfg.Instance(""); err == nil {
 		// connected through PDB_PRINT_URL/PDB_PRINT_TOKEN; saving the form makes it permanent
-		in = &config.Instance{ID: env.ID, BaseURL: env.BaseURL}
+		in = &config.Instance{ID: env.ID, BaseURL: env.BaseURL, PairingKey: env.PairingKey}
 		data["FromEnv"] = true
 	}
 	if in == nil && len(cfg.Printers) == 0 && !r.URL.Query().Has("manual") {
@@ -609,6 +609,11 @@ func (s *Server) putInstance(c *config.Config, baseURL, token string, allowHTTP 
 	in := &c.Instances[0]
 	in.BaseURL, in.AllowHTTP = baseURL, allowHTTP
 	if in.PairingKey == "" {
+		// an agent set up through PDB_PRINT_URL keeps its key: connected print buttons keep working
+		in.PairingKey = c.EnvPairingKey
+	}
+	c.EnvPairingKey = ""
+	if in.PairingKey == "" {
 		in.PairingKey = randomHex(32)
 	}
 	prev, prevErr := keyring.Get(config.KeyringService, in.ID)
@@ -648,10 +653,14 @@ func (s *Server) instanceSaved(id string) {
 
 func (s *Server) rotateKey(w http.ResponseWriter, r *http.Request) {
 	err := s.update(func(c *config.Config) error {
-		if len(c.Instances) == 0 {
+		switch {
+		case len(c.Instances) > 0:
+			c.Instances[0].PairingKey = randomHex(32)
+		case c.FromEnv():
+			c.EnvPairingKey = randomHex(32)
+		default:
 			return errors.New("no Part-DB instance")
 		}
-		c.Instances[0].PairingKey = randomHex(32)
 		return nil
 	})
 	s.redirect(w, r, "New key: drag the bookmarklets to your bookmarks bar again", err)
@@ -931,6 +940,21 @@ func (s *Server) EnsureAgentID() (string, error) {
 	})
 }
 
+// EnsureEnvPairingKey gives the instance that PDB_PRINT_URL defines a pairing key, once: without
+// one there is no connect link for Part-DB's print button and no bookmarklets. Nothing to do when
+// the config has instances (they carry their own key) or PDB_PRINT_URL is unset.
+func (s *Server) EnsureEnvPairingKey() error {
+	if cfg := s.config(); !cfg.FromEnv() || cfg.EnvPairingKey != "" {
+		return nil
+	}
+	return s.update(func(c *config.Config) error {
+		if c.FromEnv() && c.EnvPairingKey == "" {
+			c.EnvPairingKey = randomHex(32)
+		}
+		return nil
+	})
+}
+
 // AgentPrinters are the configured printers, as reported to Part-DB.
 func (s *Server) AgentPrinters() []partdb.AgentPrinter {
 	ps := s.config().Printers
@@ -1089,6 +1113,9 @@ func (s *Server) handoff(w http.ResponseWriter, r *http.Request) {
 		if sameOrigin(cfg.Instances[i].BaseURL, src) {
 			in = &cfg.Instances[i]
 		}
+	}
+	if env, err := cfg.Instance("env"); err == nil && cfg.FromEnv() && sameOrigin(env.BaseURL, src) {
+		in = env
 	}
 	profile, perr := strconv.Atoi(profileS)
 	switch {
