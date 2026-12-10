@@ -951,6 +951,17 @@ func TestEnvInstancePairingKey(t *testing.T) {
 	if page := h.do("GET", "/", nil).Body.String(); strings.Contains(page, "/label/agent#") {
 		t.Fatal("connect link before the key exists")
 	}
+	h.post("/routes", url.Values{"profile": {"2"}, "printer": {"ql"}})
+	handoff := func(key string) string {
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		q := url.Values{"src": {h.partdb.URL}, "type": {"part"}, "ids": {"32"}, "profile": {"2"}, "ts": {ts}}
+		q.Set("sig", sign(key, canonical(h.partdb.URL, "part", "32", "2", ts)))
+		return h.do("GET", "/v1/handoff?"+q.Encode(), nil).Body.String()
+	}
+	// no key saved yet (the save failed): a page signing with the empty key gets a click, no print
+	if body := handoff(""); !strings.Contains(body, "Print this label?") || strings.Contains(body, "Printed ✓") {
+		t.Fatalf("handoff signed with the empty key:\n%s", body)
+	}
 	if err := h.srv.EnsureEnvPairingKey(); err != nil {
 		t.Fatal(err)
 	}
@@ -971,13 +982,6 @@ func TestEnvInstancePairingKey(t *testing.T) {
 		t.Fatalf("no connect link %s on page:\n%s", want, page)
 	}
 
-	h.post("/routes", url.Values{"profile": {"2"}, "printer": {"ql"}})
-	handoff := func(key string) string {
-		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		q := url.Values{"src": {h.partdb.URL}, "type": {"part"}, "ids": {"32"}, "profile": {"2"}, "ts": {ts}}
-		q.Set("sig", sign(key, canonical(h.partdb.URL, "part", "32", "2", ts)))
-		return h.do("GET", "/v1/handoff?"+q.Encode(), nil).Body.String()
-	}
 	if body := handoff(key); !strings.Contains(body, "Printed ✓") {
 		t.Fatalf("signed handoff:\n%s", body)
 	}
