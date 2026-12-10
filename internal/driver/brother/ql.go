@@ -38,15 +38,14 @@ type ql struct {
 
 func newQL(m *devicedb.Model, o driver.Options) *ql {
 	d := &ql{model: m, opts: o, poll: 250 * time.Millisecond}
+	// one client for the driver's lifetime: the status read before a job finds the SNMP
+	// version, the polls after it reuse it
+	c := &snmp.Client{Host: o.Host, Community: o.SNMPCommunity, Timeout: 2 * time.Second}
 	d.query = func(ctx context.Context) (*snmp.State, error) {
 		if o.NoSNMP || o.Host == "" {
 			return nil, errors.New("snmp disabled")
 		}
-		community := o.SNMPCommunity
-		if community == "" {
-			community = "public"
-		}
-		return snmp.Query(ctx, o.Host, community, 2*time.Second)
+		return c.Query(ctx)
 	}
 	return d
 }
