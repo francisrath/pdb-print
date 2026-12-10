@@ -6,7 +6,8 @@
 # (vendor 0x04F9), all also in linux-usb.org usb.ids. ieee1284_model and snmp_descr follow the
 # model name like the tested QLs (the references don't give them).
 # superfine: ESC i K bit 0x40 prints 600 dpi along the feed (`resolution: superfine`); the v6.00 reference names
-# the QL-570/580N/700, the QL-800 reference has it for its series (QL-810W printed 2026-12-10).
+# the QL-570/580N/700, the QL-600/710W/720NW and QL-800 references have it for their series (QL-810W printed
+# 2026-12-10: same length, the feed margin unchanged). The QL-1100 reference's resolution table lists 300 dpi only.
 models:
   - id: QL-800
     vendor: Brother
@@ -53,7 +54,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x36, usb: ["04f9:2043"], ieee1284_model: QL-710W, snmp_descr: "QL-710W"}
     media: *dk
-    quirks: *ql
+    quirks: {<<: *ql, superfine: true}
   - id: QL-720NW
     vendor: Brother
     driver: brother
@@ -63,7 +64,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x37, usb: ["04f9:2044"], ieee1284_model: QL-720NW, snmp_descr: "QL-720NW"}
     media: *dk
-    quirks: *ql
+    quirks: {<<: *ql, superfine: true}
   # untested: added from "QL-500/550/560/570/580N/650TD/700/1050/1060N Command Reference" v6.00, 2026-11-20.
   # ESC i a only on QL-580N/650TD/1050/1060N, M (compression) only on QL-570/580N/650TD/1050/1060N
   # and TIFF only on QL-580N/650TD/1050/1060N (p.3, 17–21); min. length 295 dots on QL-560/1050/1060N,
