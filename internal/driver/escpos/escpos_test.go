@@ -591,3 +591,29 @@ func TestPrintCtxDuringDrainSendsNothing(t *testing.T) {
 		}
 	}
 }
+
+// The RG-MTP80B can drop its GS r answer when a poll crosses it: each poll asks again. A spare answer
+// doesn't confirm the next label, which in the second case runs out of paper.
+func TestPrintAsksAgainForDroppedAnswer(t *testing.T) {
+	for _, second := range [][]byte{{0x00}, {0x32}} { // what label 2 gets: the GS r answer, or a poll's "paper out"
+		f, asked := &fake{}, 0
+		f.onGSR = func() {
+			switch asked++; asked {
+			case 2: // label 1: the first answer was dropped, the second comes with a spare
+				f.in = append(f.in, 0x00, 0x00)
+			case 3:
+				f.in = append(f.in, second...)
+			}
+		}
+		d := newDriver(t, false)
+		d.poll = 5 * time.Millisecond
+		res, err := d.Print(context.Background(), f, pagesJob(2))
+		var de *driver.Error
+		switch {
+		case second[0] == 0x00 && (err != nil || !res.Confirmed):
+			t.Errorf("both printed: %+v %v", res, err)
+		case second[0] != 0x00 && (!errors.As(err, &de) || de.Code != driver.NoMedia || !strings.Contains(de.Detail, "1 of 2 labels printed")):
+			t.Errorf("label 2 out of paper: %+v %v", res, err)
+		}
+	}
+}

@@ -360,8 +360,12 @@ func (d *escpos) await(ctx context.Context, t driver.Transport, rs *replies, res
 			time.Sleep(time.Millisecond) // (0, nil): no answer, don't spin
 		}
 		if time.Now().After(nextPoll) {
-			if _, err := t.Write([]byte{0x10, 0x04, 0x02}); err != nil {
-				return false, d.dropped(err, i, i+1, n)
+			// GS r again too: the RG-MTP80B drops its answer when a poll arrives just as it is about to
+			// give it. It answers in order, so a spare answer comes right behind the first: drain drops it.
+			for _, q := range [][]byte{{0x10, 0x04, 0x02}, {0x1D, 0x72, 0x01}} {
+				if _, err := t.Write(q); err != nil {
+					return false, d.dropped(err, i, i+1, n)
+				}
 			}
 			nextPoll = time.Now().Add(d.poll)
 		}
