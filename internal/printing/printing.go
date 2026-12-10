@@ -53,20 +53,35 @@ func TestCard(model, version string) Source { return TestCardTagged(model, versi
 // TestCardTagged is TestCard with a tag ("1/5") printed large, for numbered test runs.
 func TestCardTagged(model, version, tag string) Source {
 	return func(m *devicedb.Media) ([]byte, error) {
-		length := m.LengthMM
-		if length == 0 {
-			length = 40 // continuous: any length will do
-		}
+		w, h, pw, ph := printArea(m, 40) // continuous: any length will do
 		lines := []string{"pdb-print test", model, m.ID, fmt.Sprintf("%d dots", m.PrintableWidthDots), version}
-		if m.WidthDots > m.PrintableWidthDots { // tape: card on the print area, edges left clear
-			return pdfgen.TestCardOn(m.WidthMM, float64(m.PrintableWidthDots)/float64(m.DPI)*25.4, length, lines), nil
+		if pw < w || ph < h { // the card on the print area, the unprintable edges left clear
+			return pdfgen.TestCardOn(w, h, pw, ph, lines, tag), nil
 		}
-		return pdfgen.TestCardTagged(m.WidthMM, length, lines, tag), nil
+		return pdfgen.TestCardTagged(w, h, lines, tag), nil
 	}
 }
 
+// printArea is the label's size and its print area's in mm (the area centred on the label); a continuous
+// label is length mm long.
+func printArea(m *devicedb.Media, length float64) (w, h, pw, ph float64) {
+	w, h = m.WidthMM, m.LengthMM
+	if h == 0 {
+		h = length
+	}
+	pw, ph = w, h
+	if m.DPI > 0 && m.WidthDots > m.PrintableWidthDots {
+		pw = float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
+	}
+	if m.DPI > 0 && m.LengthDots > m.PrintableLengthDots && m.PrintableLengthDots > 0 {
+		ph = float64(m.PrintableLengthDots) / float64(m.DPI) * 25.4
+	}
+	return w, h, pw, ph
+}
+
 // CalibrationCard is a label for lining the print up with the label edges (pdfgen.CalibrationCard),
-// sized for whatever media is loaded; off is the offset it prints with, shown on it.
+// sized for whatever media is loaded; off is the offset it prints with, shown on it. It covers the
+// whole label: on media with unprintable edges its edge marks are trimmed, the scales show how far.
 func CalibrationCard(model string, off config.Offset) Source {
 	return func(m *devicedb.Media) ([]byte, error) {
 		length := m.LengthMM
@@ -78,15 +93,16 @@ func CalibrationCard(model string, off config.Offset) Source {
 	}
 }
 
-// PartLabel is a generated part label (title, part number, QR code, Code 128) at the media's size.
+// PartLabel is a generated part label (title, part number, QR code, Code 128) at the media's size,
+// drawn on its print area.
 func PartLabel(tag string) Source {
 	return func(m *devicedb.Media) ([]byte, error) {
-		length := m.LengthMM
-		if length == 0 {
-			length = max(m.WidthMM*0.6, 20)
+		w, h, pw, ph := printArea(m, max(m.WidthMM*0.6, 20))
+		const title, partNo, url = "AMS1117-3.3 LDO regulator", "P-000032", "https://partdb.example.org/en/part/32"
+		if pw < w || ph < h {
+			return pdfgen.PartLabelOn(w, h, pw, ph, title, partNo, url, partNo, tag), nil
 		}
-		return pdfgen.PartLabel(m.WidthMM, length, "AMS1117-3.3 LDO regulator", "P-000032",
-			"https://partdb.example.org/en/part/32", "P-000032", tag), nil
+		return pdfgen.PartLabel(w, h, title, partNo, url, partNo, tag), nil
 	}
 }
 
@@ -154,10 +170,11 @@ func (s *Service) lockFor(locks *map[string]*sync.Mutex, id string) *sync.Mutex 
 func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*image.Gray, []string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	width := max(m.WidthDots, m.PrintableWidthDots)
 	opt := render.Options{
-		WidthDots:     width,
-		LengthDots:    m.PrintableLengthDots,
+		WidthDots:     max(m.WidthDots, m.PrintableWidthDots),
+		LengthDots:    max(m.LengthDots, m.PrintableLengthDots),
+		FitWidthDots:  m.PrintableWidthDots,
+		FitLengthDots: m.PrintableLengthDots,
 		MediaWidthMM:  m.WidthMM,
 		MediaLengthMM: m.LengthMM,
 		CheckSize:     !p.AllowScaling,
@@ -166,9 +183,11 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		ShiftXDots:    offsetDots(p.Offset.X, m.DPI),
 		ShiftYDots:    offsetDots(p.Offset.Y, m.DPI),
 	}
+	feed := 1 // feed dots per cross-feed dot
 	if p.Resolution == config.ResolutionSuperfine {
-		opt.FeedScale = 2
+		feed = 2
 	}
+	opt.FeedScale = feed
 	var pages []*image.Gray
 	err := render.ErrPdftoppm
 	if s.Pdftoppm != nil {
@@ -190,17 +209,20 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		return nil, nil, err
 	}
 	var warnings []string
-	if width != m.PrintableWidthDots {
-		inked := false
-		for i, pg := range pages {
-			var lost bool
-			pages[i], lost = trimEdges(pg, m.PrintableWidthDots)
-			inked = inked || lost
-		}
-		if inked {
-			edge := float64(width-m.PrintableWidthDots) / 2 / float64(m.DPI) * 25.4
-			warnings = []string{fmt.Sprintf("label has ink on the tape's unprintable edges (%.1f mm); it was trimmed", edge)}
-		}
+	var across, ends bool
+	for i, pg := range pages {
+		var a, e bool
+		pages[i], a, e = trimToPrintable(pg, m.PrintableWidthDots, m.PrintableLengthDots*feed)
+		across, ends = across || a, ends || e
+	}
+	mm := func(full, printable int) float64 { return float64(full-printable) / 2 / float64(m.DPI) * 25.4 }
+	if across {
+		warnings = append(warnings, fmt.Sprintf("label has ink on the media's unprintable edges (%.1f mm each side); it was trimmed",
+			mm(max(m.WidthDots, m.PrintableWidthDots), m.PrintableWidthDots)))
+	}
+	if ends {
+		warnings = append(warnings, fmt.Sprintf("label has ink on the label's unprintable ends (%.1f mm each end); it was trimmed",
+			mm(max(m.LengthDots, m.PrintableLengthDots), m.PrintableLengthDots)))
 	}
 	for _, pg := range pages {
 		flip(pg, p.Mirror != p.UpsideDown, p.UpsideDown)
@@ -229,22 +251,37 @@ func flip(img *image.Gray, h, v bool) {
 	}
 }
 
-// trimEdges keeps the centre printable columns of img; lost reports dark pixels cut off.
-func trimEdges(img *image.Gray, printable int) (out *image.Gray, lost bool) {
+// trimToPrintable keeps the centre printable×printableLength dots of img (printableLength 0 = all
+// rows); across and ends report dark pixels cut off at the sides and at the ends.
+func trimToPrintable(img *image.Gray, printable, printableLength int) (out *image.Gray, across, ends bool) {
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	off := (w - printable) / 2
-	out = image.NewGray(image.Rect(0, 0, printable, h))
+	pw, ph := min(w, printable), h
+	if printableLength > 0 {
+		ph = min(h, printableLength)
+	}
+	if pw == w && ph == h {
+		return img, false, false
+	}
+	x0, y0 := (w-pw)/2, (h-ph)/2
+	out = image.NewGray(image.Rect(0, 0, pw, ph))
 	for y := 0; y < h; y++ {
 		row := img.Pix[y*img.Stride : y*img.Stride+w]
-		copy(out.Pix[y*out.Stride:], row[off:off+printable])
+		inside := y >= y0 && y < y0+ph
+		if inside {
+			copy(out.Pix[(y-y0)*out.Stride:], row[x0:x0+pw])
+		}
 		for x, v := range row {
-			if v < 128 && (x < off || x >= off+printable) {
-				lost = true
+			if v < 128 && (x < x0 || x >= x0+pw || !inside) {
+				if inside {
+					across = true
+				} else {
+					ends = true
+				}
 				break
 			}
 		}
 	}
-	return out, lost
+	return out, across, ends
 }
 
 // Render rasterises pdf for media without printing (previews).

@@ -105,11 +105,11 @@ func TestPrintToFakePrinter(t *testing.T) {
 		t.Fatal(err)
 	}
 	rx := <-got
-	// status request, then the job: 485 raster lines for a 29×46 page on 29 mm tape
-	if !bytes.Contains(rx, []byte{0x1b, 'i', 'z', 0xce, 0x0a, 29, 0, 0xe5, 0x01, 0, 0}) {
-		t.Errorf("print info for 485 lines missing")
+	// status request, then the job: 544 raster lines for a 29×46 page on 29 mm tape, printed 1:1
+	if !bytes.Contains(rx, []byte{0x1b, 'i', 'z', 0xce, 0x0a, 29, 0, 0x20, 0x02, 0, 0}) {
+		t.Errorf("print info for 544 lines missing")
 	}
-	if c := bytes.Count(rx, []byte{'g', 0}); c < 485 {
+	if c := bytes.Count(rx, []byte{'g', 0}); c < 544 {
 		t.Errorf("%d raster lines", c)
 	}
 }

@@ -14,6 +14,15 @@ import (
 // and a Code 128 drawn as vector rectangles (so a printer gets them through the raster path at its
 // own resolution), and tag ("2/5") so a tester can say which label is which.
 func PartLabel(wMM, hMM float64, title, partNo, qrText, barcode, tag string) []byte {
+	return Page(wMM, hMM, partLabel(wMM, hMM, title, partNo, qrText, barcode, tag))
+}
+
+// PartLabelOn is a wMM×hMM part label centred on a larger pageW×pageH page (see TestCardOn).
+func PartLabelOn(pageW, pageH, wMM, hMM float64, title, partNo, qrText, barcode, tag string) []byte {
+	return Page(pageW, pageH, centred(pageW, pageH, wMM, hMM, partLabel(wMM, hMM, title, partNo, qrText, barcode, tag)))
+}
+
+func partLabel(wMM, hMM float64, title, partNo, qrText, barcode, tag string) string {
 	var c strings.Builder
 	size, barH, space := partLabelLayout(hMM)
 	y := hMM - partLabelMargin - size
@@ -41,13 +50,13 @@ func PartLabel(wMM, hMM float64, title, partNo, qrText, barcode, tag string) []b
 		drawRuns(&c, code, m+4*mod, top-float64(n)*mod, mod, mod, n)
 		if tag != "" {
 			x := m + float64(n+8)*mod + 2
-			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", size*1.6, math.Min(x, wMM-m-size*4), top-size*1.6, Text(tag))
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", size*1.6, math.Max(m, math.Min(x, wMM-m-size*4)), top-size*1.6, Text(tag))
 		}
 	} else if tag != "" {
 		fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", size, wMM-m-size*3, y, Text(tag))
 	}
 	c.WriteString("% end\n")
-	return Page(wMM, hMM, c.String())
+	return c.String()
 }
 
 const (
