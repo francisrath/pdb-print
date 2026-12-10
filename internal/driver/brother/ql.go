@@ -71,16 +71,30 @@ func (d *ql) status(ctx context.Context, t driver.Transport, parse statusParser)
 	if _, err := t.Write(qlStatusRequest); err != nil {
 		return nil, err
 	}
-	b, err := readReply(t)
-	if err != nil {
-		return nil, err
-	}
-	s, err := parse(b)
-	if s != nil {
+	// The printer may still have messages from the last job queued (after "printing completed" it
+	// reports a phase change, with the media loaded then): skip to the reply to this request, or a
+	// roll changed since reads as the old one.
+	for range 16 {
+		b, err := readReply(t)
+		if err != nil {
+			return nil, err
+		}
+		s, err := parse(b) // a garbled message is an error, not a leftover to skip
+		if err != nil {
+			return nil, err
+		}
+		if b[18] != qlStatusReply {
+			continue
+		}
 		s.Via = t.Kind() // answered over the printer connection itself (usb, tcp)
+		return s, nil
 	}
-	return s, err
+	return nil, &driver.Error{Code: driver.CommsError, Detail: "no reply to the status request among the printer's messages"}
 }
+
+// qlStatusReply is the status type (byte 18) of the answer to ESC i S; the printer sends the others
+// (printing completed, error, phase change, notification) on its own.
+const qlStatusReply = 0x00
 
 func (d *ql) statusFromSNMP(ss *snmp.State) *driver.Status {
 	st := &driver.Status{Code: driver.OK, Detail: ss.Display, Model: strings.TrimPrefix(ss.Model, "Brother "),

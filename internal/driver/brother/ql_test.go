@@ -376,6 +376,42 @@ func TestQLStatusViaConnection(t *testing.T) {
 	}
 }
 
+// Messages left over from the last job (here: completed, then the phase change back to receiving,
+// both with the 12 mm roll loaded then) must not pass for the reply to ESC i S after a roll change.
+func TestQLStatusSkipsStaleMessages(t *testing.T) {
+	d := newQLForTest(t)
+	msg := func(width byte, typ, phase byte) []byte {
+		b := make([]byte, 32)
+		b[0], b[1], b[2], b[4], b[10], b[11], b[18], b[19] = 0x80, 0x20, 'B', 0x39, width, 0x0a, typ, phase
+		return b
+	}
+	tr := &scripted{kind: "usb", replies: [][]byte{msg(12, 0x01, 0), msg(12, 0x06, 0), msg(29, 0x00, 0)}}
+	st, err := d.Status(context.Background(), tr)
+	if err != nil || st.Media == nil || st.Media.WidthMM != 29 || st.Done {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if len(tr.replies) != 0 {
+		t.Errorf("%d replies left: the stale ones weren't skipped", len(tr.replies))
+	}
+
+	// a printer that only ever reports on its own never answers the request
+	var noise [][]byte
+	for range 20 {
+		noise = append(noise, msg(29, 0x06, 0))
+	}
+	if _, err := d.Status(context.Background(), &scripted{kind: "usb", replies: noise}); err == nil {
+		t.Error("no reply to the request, but no error")
+	}
+
+	// a garbled message is a comms error, never skipped as a leftover (and never "no read-back")
+	garbled := bytes.Repeat([]byte{0x55}, 32)
+	_, err = d.Status(context.Background(), &scripted{kind: "usb", replies: [][]byte{garbled}})
+	var de *driver.Error
+	if !errors.As(err, &de) || de.Code != driver.CommsError {
+		t.Errorf("garbled reply: %v, want COMMS_ERROR", err)
+	}
+}
+
 // A USB QL never takes its status from SNMP (a leftover host could be another printer).
 func TestQLStatusOverUSBIgnoresSNMP(t *testing.T) {
 	d := newQLForTest(t)
