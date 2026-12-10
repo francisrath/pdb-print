@@ -197,6 +197,27 @@ func TestModelByZebraMDL(t *testing.T) {
 	}
 }
 
+// Discovery joins the printer-MIB device description and sysDescr with "; " and takes the model whose
+// snmp_descr matches; exactly one must. The QL-580N answers over SNMP v1 only (#89).
+func TestMatchesSNMP(t *testing.T) {
+	db := devicedb.Default()
+	for descr, want := range map[string]string{
+		"Brother QL-810W; Brother NC-36002w, Firmware Ver.1.05": "QL-810W",
+		"Brother QL-580N": "QL-580N",
+		"Brother QL-580N; Brother NC-xxxx (print server)": "QL-580N", // sysDescr made up
+	} {
+		var got []string
+		for _, id := range db.ModelIDs() {
+			if m, _ := db.Model(id); m.MatchesSNMP(descr) {
+				got = append(got, id)
+			}
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%q matches %v, want only %s", descr, got, want)
+		}
+	}
+}
+
 func TestModelByBLEName(t *testing.T) {
 	db := devicedb.Default()
 	for _, tc := range []struct{ name, want string }{
