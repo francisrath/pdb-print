@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
@@ -241,4 +242,80 @@ func TestShiftFollowsRotation(t *testing.T) {
 			t.Fatalf("shift(1,1): pixel %d = %d", i, v)
 		}
 	}
+}
+
+// croppedRotatedPDF is a 63.5×38.1 mm sheet whose CropBox, a 46×29 mm window that does not start
+// at the origin, is the label, turned upright by /Rotate 90 (fixture suggested in Part-DB discussion
+// #1664). A strip below the crop must not print; an off-centre 3×6 mm mark near the crop's
+// bottom-left corner shows the orientation.
+func croppedRotatedPDF() []byte {
+	pdf := pdfgen.Page(63.5, 38.1, "0 g 0 0 63.5 2 re f\n0 g 6.233 4.822 6 3 re f\n")
+	return bytes.Replace(pdf, []byte("/MediaBox [0 0 180.000 108.000]"),
+		[]byte("/MediaBox [0 0 180 108] /CropBox [12 8 142.394 90.205] /Rotate 90"), 1)
+}
+
+// TestCropBoxWithRotate: both renderers size the page by its rotated CropBox (29×46 mm, which passes
+// the size check on 29 mm media; the 38.1×63.5 mm MediaBox would not), draw only what is inside it,
+// and turn it the right way.
+func TestCropBoxWithRotate(t *testing.T) {
+	pdf := croppedRotatedPDF()
+	if !bytes.Contains(pdf, []byte("/CropBox")) {
+		t.Fatal("fixture has no CropBox")
+	}
+	r, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	type renderer interface {
+		Render([]byte, Options) ([]*image.Gray, error)
+	}
+	renderers := map[string]renderer{"PDFium": r}
+	if pp, err := FindPdftoppm("on"); err == nil && pp != nil {
+		renderers["pdftoppm"] = pp
+	} else {
+		t.Log("pdftoppm not installed, checking PDFium only")
+	}
+	dotsPerMM := 306.0 / 29
+	dots := func(mm float64) int { return int(math.Round(mm * dotsPerMM)) }
+	for name, rr := range renderers {
+		t.Run(name, func(t *testing.T) {
+			pages, err := rr.Render(pdf, Options{WidthDots: 306, MediaWidthMM: 29, CheckSize: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			img := pages[0]
+			if b := img.Bounds(); b.Dx() != 306 || b.Dy() != 485 {
+				t.Fatalf("raster %v, want 306×485 (29×46 mm)", b)
+			}
+			// /Rotate 90 turns the page clockwise: the crop's bottom-left corner comes out top-left,
+			// the mark's 6 mm side runs down the feed and its 3 mm side across.
+			minX, minY, maxX, maxY := img.Bounds().Dx(), img.Bounds().Dy(), -1, -1
+			for y := range img.Bounds().Dy() {
+				for x := range img.Bounds().Dx() {
+					if img.Pix[y*img.Stride+x] == 0 {
+						minX, minY, maxX, maxY = min(minX, x), min(minY, y), max(maxX, x), max(maxY, y)
+					}
+				}
+			}
+			mm := func(v int) float64 { return float64(v) / dotsPerMM }
+			got := fmt.Sprintf("x %.1f-%.1f mm, y %.1f-%.1f mm", mm(minX), mm(maxX+1), mm(minY), mm(maxY+1))
+			want := image.Rect(dots(2), dots(2), dots(5), dots(8))
+			if d := 2; abs(minX-want.Min.X) > d || abs(minY-want.Min.Y) > d || abs(maxX+1-want.Max.X) > d || abs(maxY+1-want.Max.Y) > d {
+				t.Errorf("black pixels at %s, want only the mark at x 2-5 mm, y 2-8 mm", got)
+			}
+		})
+	}
+	// Without the CropBox the same sheet is 38.1 mm across and must fail the size check.
+	full := bytes.Replace(pdf, []byte(" /CropBox [12 8 142.394 90.205]"), nil, 1)
+	if _, err := r.Render(full, Options{WidthDots: 306, MediaWidthMM: 29, CheckSize: true}); !errors.Is(err, ErrSize) {
+		t.Errorf("MediaBox-only sheet: %v, want ErrSize", err)
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

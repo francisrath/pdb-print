@@ -235,13 +235,21 @@ func TestCutOffWithReportedMedia(t *testing.T) {
 func TestNoAgentAPIMessage(t *testing.T) {
 	h := newHarness(t)
 	wizardToTest(t, h, partDBWith(t, h, map[string]http.HandlerFunc{"/en/agent-api/": agentAPI(http.StatusNotFound)}))
-	if w := h.do("GET", "/setup/printer", nil); !strings.Contains(w.Body.String(), "can't send print jobs") {
-		t.Errorf("printer page doesn't say this Part-DB can't send jobs: %s", w.Body)
+	if w := h.do("GET", "/setup/printer", nil); strings.Contains(w.Body.String(), "can't send print jobs") {
+		t.Errorf("printer page warns about the job API; the Print button doesn't need it: %s", w.Body)
 	}
 	h.post("/setup/test", url.Values{"action": {"right"}})
 	h.post("/setup/name", url.Values{"name": {"Desk"}})
-	if w := h.do("GET", "/setup/done", nil); strings.Contains(w.Body.String(), "Part-DB now shows") {
-		t.Errorf("done page promises Part-DB printing: %s", w.Body)
+	w := h.do("GET", "/setup/done", nil)
+	body := w.Body.String()
+	if strings.Contains(body, "Part-DB now shows") {
+		t.Errorf("done page promises Part-DB printing: %s", body)
+	}
+	if !strings.Contains(body, "can't send print jobs to a print server itself") {
+		t.Errorf("done page doesn't say Part-DB can't send jobs itself: %s", body)
+	}
+	if !strings.Contains(body, "/label/agent#url=") {
+		t.Errorf("done page has no link to connect Part-DB's Print button: %s", body)
 	}
 }
 

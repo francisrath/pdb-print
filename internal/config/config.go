@@ -331,6 +331,8 @@ func (c *Config) findInstance(id string) (*Instance, error) {
 
 // Route returns the printer route for a label profile on an instance. A route for that
 // exact instance wins over a route without an instance (which applies to all of them).
+// With no route and exactly one printer, every profile prints on that printer, so the
+// Print button and the bookmarklet work right after the setup wizard.
 func (c *Config) Route(instance string, profile int) (*Route, bool) {
 	var fallback *Route
 	for i := range c.Routes {
@@ -342,6 +344,9 @@ func (c *Config) Route(instance string, profile int) (*Route, bool) {
 		case r.Instance == "" && fallback == nil:
 			fallback = r
 		}
+	}
+	if fallback == nil && len(c.Printers) == 1 {
+		return &Route{Instance: instance, Profile: profile, Printer: c.Printers[0].ID}, true
 	}
 	return fallback, fallback != nil
 }

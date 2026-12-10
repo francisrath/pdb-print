@@ -163,7 +163,7 @@ func Network(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, erro
 	}
 	if o.SysDescr == nil {
 		o.SysDescr = func(ctx context.Context, host string) (string, error) {
-			return snmp.Describe(ctx, host, "public", time.Second)
+			return (&snmp.Client{Host: host, Timeout: time.Second}).Describe(ctx)
 		}
 	}
 	var (

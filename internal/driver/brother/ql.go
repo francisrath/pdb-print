@@ -38,15 +38,14 @@ type ql struct {
 
 func newQL(m *devicedb.Model, o driver.Options) *ql {
 	d := &ql{model: m, opts: o, poll: 250 * time.Millisecond}
+	// one client for the driver's lifetime: the status read before a job finds the SNMP
+	// version, the polls after it reuse it
+	c := &snmp.Client{Host: o.Host, Community: o.SNMPCommunity, Timeout: 2 * time.Second}
 	d.query = func(ctx context.Context) (*snmp.State, error) {
 		if o.NoSNMP || o.Host == "" {
 			return nil, errors.New("snmp disabled")
 		}
-		community := o.SNMPCommunity
-		if community == "" {
-			community = "public"
-		}
-		return snmp.Query(ctx, o.Host, community, 2*time.Second)
+		return c.Query(ctx)
 	}
 	return d
 }
@@ -71,16 +70,31 @@ func (d *ql) status(ctx context.Context, t driver.Transport, parse statusParser)
 	if _, err := t.Write(qlStatusRequest); err != nil {
 		return nil, err
 	}
-	b, err := readReply(t)
-	if err != nil {
-		return nil, err
-	}
-	s, err := parse(b)
-	if s != nil {
+	// The printer may still have messages from the last job queued (after "printing completed" it
+	// reports a phase change, with the media loaded then): skip those, or a roll changed since reads
+	// as the old one.
+	for range 16 {
+		b, err := readReply(t)
+		if err != nil {
+			return nil, err
+		}
+		s, err := parse(b) // a garbled message is an error, not a leftover to skip
+		if err != nil {
+			return nil, err
+		}
+		if qlLeftover(b[18]) {
+			continue
+		}
 		s.Via = t.Kind() // answered over the printer connection itself (usb, tcp)
+		return s, nil
 	}
-	return s, err
+	return nil, &driver.Error{Code: driver.CommsError, Detail: "no reply to the status request among the printer's messages"}
 }
+
+// qlLeftover: a status type (byte 18) the printer sends on its own about a job (printing completed,
+// notification, phase change), never as the answer to ESC i S. An error (0x02) is kept: it says what is
+// wrong now, and a printer may send it in place of the reply.
+func qlLeftover(typ byte) bool { return typ == 0x01 || typ == 0x05 || typ == 0x06 }
 
 func (d *ql) statusFromSNMP(ss *snmp.State) *driver.Status {
 	st := &driver.Status{Code: driver.OK, Detail: ss.Display, Model: strings.TrimPrefix(ss.Model, "Brother "),

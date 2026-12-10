@@ -22,7 +22,7 @@ Which printers are tested on real hardware is in [printers.md](printers.md); how
   Access don't apply), a hot folder that prints `label_*.pdf` downloads, or the CLI. This works with a
   remote Part-DB too, because the agent fetches outbound.
 * **Upstream:** proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) with
-  four draft PRs from us: a Print button that hands labels to the local agent (#1626), server-side agent
+  four PRs from us: a Print button that hands labels to the local agent (#1626, merged 2026-12-07), server-side agent
   jobs that an agent polls outbound, so printing works from any device and through NAT (#1627), instant
   delivery via Mercure (#1628) and MCP print tools (#1653). The agent already speaks the job API and the
   Mercure subscription; with an unpatched Part-DB that part stays off. **No printer-specific code lands in
@@ -420,7 +420,7 @@ print queue, IPP. Exec plugins for external GPL tools were considered and not bu
 | Kind | Linux | macOS | Windows |
 |---|---|---|---|
 | `tcp` (raw 9100) | ✓ | ✓ | ✓ |
-| `usb` | usblp `/dev/usb/lpN`, found by `usb_id` in sysfs | – | usbprint.sys (inbox "USB Printing Support"), found by `usb_id` among the `GUID_DEVINTERFACE_USBPRINT` interfaces |
+| `usb` | usblp `/dev/usb/lpN`, found by `usb_id` in sysfs | IOUSBHost in the helper `pdb-print-usb`, found by `usb_id` | usbprint.sys (inbox "USB Printing Support"), found by `usb_id` among the `GUID_DEVINTERFACE_USBPRINT` interfaces |
 | `serial` | `/dev/serial/by-id/…`, `/dev/ttyUSB0`, Pi UART | `/dev/cu.*` | `COMn` |
 | `ble` | BlueZ over D-Bus | CoreBluetooth in the helper `pdb-print-ble` | WinRT, in-process (BLE adapter needed) |
 | `bt` (Classic RFCOMM) | RFCOMM socket; BlueZ for name lookup and scan | IOBluetooth in the helper | Winsock Bluetooth socket, SDP lookup |
@@ -432,7 +432,20 @@ reads the device id, and reads and writes are overlapped and cancelled with `Can
 deadline or after 30 s without progress on a write chunk. usbprint doesn't lock the device: the Windows
 spooler can print to it at the same time. Windows starts an interface that also offers IPP over USB (7/1/4 next to 7/1/2,
 e.g. the QL-810W) in that protocol, where the printer ignores raster data: a job switches it to BIDI with
-`IOCTL_USBPRINT_SET_PROTOCOL` and back on close, so Windows' own IPP queue keeps working. No USB on macOS yet. On macOS all Bluetooth goes through `cmd/pdb-print-ble`, the only cgo
+`IOCTL_USBPRINT_SET_PROTOCOL` and back on close, so Windows' own IPP queue keeps working. USB on macOS goes through the cgo helper `cmd/pdb-print-usb`
+(IOUSBHost; no kernel driver binds a printer interface there): `pdb-print-usb list` gives the USB devices
+with a printer-class interface (`iokit:0x…` registry ids of the devices), and a job runs the helper in bridge mode with the same `internal/blebridge`
+protocol (Kind `usb`), through the Bluetooth helper's client. It is a helper of its own because the Bluetooth
+library asks for Bluetooth permission whenever its process starts. A printer is a USB device whose
+`UsbDeviceSignature` (every interface class of the device) includes a raster printer class (7/1/1 or 7/1/2),
+checked in Go (`blebridge.IsPrinterSignature`, table-tested; `pdb-print-usb signatures` prints the raw bytes);
+the helper opens that interface at job time. macOS's own driverless queue (IPP over USB, the QL-810W's
+alternate setting 7/1/4) holds the interface for up to ~10 s after its jobs and leaves it on the IPP setting
+meanwhile: the helper counts both as busy and retries for 15 s, then
+holds the printer 5 s more while it finishes the queue's label (it answers status only then). It never switches the setting itself:
+switching it right after a queue job left the QL-810W silent on raster until it was power-cycled. The online check only
+looks for the printer in the list, so it never takes the interface. Writes go in 64 KiB chunks, each with
+30 s to leave; a printer without a bulk IN endpoint reports no read-back. On macOS all Bluetooth goes through `cmd/pdb-print-ble`, the only cgo
 binary: `pdb-print` starts it on demand and talks to it over stdin/stdout (`internal/blebridge`), so only
 the helper asks for Bluetooth permission. Docker has no Bluetooth. A Bluetooth printer takes one connection
 at a time.
@@ -446,7 +459,7 @@ nothing printable is sent.
 
 | Method | What it finds |
 |---|---|
-| USB (Linux sysfs, Windows usbprint.sys) | printer-class USB printers: USB id, serial, IEEE 1284 device id |
+| USB (Linux sysfs, Windows usbprint.sys, macOS `pdb-print-usb list`) | printer-class USB printers: USB id, serial, IEEE 1284 device id (macOS: `list --ids` opens the printer to read it; none while another program has it) |
 | Network | hosts on the local subnets (each at most a /24; not those of VM, container or VPN interfaces) with port 9100 open, named from SNMP `sysDescr` |
 | Bluetooth LE | advertised names matching a model, and unknown devices with the cat printers' service `ae30` |
 | Bluetooth Classic | paired/known devices and an inquiry: names matching a model, or a printer class of device |
@@ -535,12 +548,12 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 ## 12. Upstream changes
 
 Proposal: [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) (posted 2026-10-27).
-Stacked draft PRs from `francisrath/Part-DB-server`, awaiting the maintainer's review. All follow the
+Stacked PRs from `francisrath/Part-DB-server`: #1626 is merged, the drafts await the maintainer's review. All follow the
 `BrowserPluginSettings` pattern (settings class, default off, env override).
 
 | PR | Content |
 |---|---|
-| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. |
+| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button (merged 2026-12-07) | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. Off by default: an admin enables it under System → Settings → Misc → Local print agent → "Enable local print agent" (`/label/agent` is a 404 until then). |
 | [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs | `Agent` and `AgentJob` entities, the agent API (§4.2), a "Print agents" page (printers, state, jobs, Send again, share), a default printer per label profile, and a printer picker in the label dialog. Works through NAT with polling. |
 | [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure | Private per-agent updates and subscriber tokens in the heartbeat; fixes the FrankenPHP Caddyfile for Mercure 1.x. |
 | [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP | MCP tools `print_labels` and `get_label_printing_options`, which create agent jobs. |
@@ -580,7 +593,7 @@ which we couldn't link anyway. The only cgo is the macOS Bluetooth helper, built
 | Platform | Package | Runs as |
 |---|---|---|
 | Windows x64 | `setup.exe` (Inno Setup) or zip + `pdb-print install` | per-user: login autostart without a window (`pdb-printw.exe`); or the Windows service `pdb-print` for all users. Unsigned for now (SmartScreen warns). |
-| macOS universal | Homebrew cask (`francisrath/tap`), tar.gz | `pdb-print serve`; `pdb-print-ble` next to it. Developer-ID signed and notarised. |
+| macOS universal | Homebrew cask (`francisrath/tap`), tar.gz | `pdb-print serve`; `pdb-print-ble` and `pdb-print-usb` next to it. Developer-ID signed and notarised. |
 | Debian, Ubuntu, Raspberry Pi OS | `.deb` via `install.sh` (checks `checksums.txt`) | systemd service as user `pdb-print` (groups `lp`, `bluetooth`, `dialout`); `--setup-window` until set up. |
 | Headless, any Linux | Docker `ghcr.io/francisrath/pdb-print` (amd64, arm64); archives incl. `linux_armv6` | container with `--network host`, setup window on first start; no Bluetooth. |
 
@@ -609,7 +622,8 @@ ships only as a Docker image.
   `agent_id`. A printer's identity upstream is (agent, printer id).
 * The Part-DB side picks the printer: the job's printer, else the profile's default printer (an id; each
   user's own agent reporting it wins, then shared agents), else the picker.
-* Locally, `routes` map a label profile to a printer for the bookmarklet and the CLI.
+* Locally, `routes` map a label profile to a printer for the bookmarklet, Part-DB's Print button and the CLI. With no
+  route and only one printer, every profile goes to that printer.
 
 ---
 
@@ -641,7 +655,7 @@ message is free-form detail.
 
 * **Repo:** [github.com/francisrath/pdb-print](https://github.com/francisrath/pdb-print) (renamed from
   partdb-print-agent in 2026-11), separate from Part-DB.
-* **Layout:** `cmd/pdb-print`, `cmd/pdb-print-ble`, `cmd/pdb-print-stats`; `internal/…` (§3.2);
+* **Layout:** `cmd/pdb-print`, `cmd/pdb-print-ble`, `cmd/pdb-print-usb`, `cmd/pdb-print-stats`; `internal/…` (§3.2);
   `packaging/` (deb, docker, windows); `docs/`; `assets/icon/`.
 * **Contributing:** `CONTRIBUTING.md`, issue forms, `SECURITY.md`, `CODEOWNERS`. A new model is a device
   database entry; a new family a package under `internal/driver/`; a new connection under
@@ -664,7 +678,7 @@ Next:
   DYMO, P-touch raster, Phomemo).
 * Windows code signing (SignPath was declined; reapply later).
 
-Not planned for now: A4 sheets and office printers, IPP, exec plugins, USB on macOS/Windows, a tray app,
+Not planned for now: A4 sheets and office printers, IPP, exec plugins, a tray app,
 OAuth pairing.
 
 ---

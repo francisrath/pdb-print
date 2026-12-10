@@ -141,9 +141,8 @@ docker run --rm --network host --stop-timeout 130 \
   -v pdb-print:/home/nonroot/.config/pdb-print \
   ghcr.io/francisrath/pdb-print:latest
 ```
-The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`. New
-releases are published under both names until v0.5.0, then only as `ghcr.io/francisrath/pdb-print`,
-so switch to the new name.
+The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`, which
+gets no new releases. If you still run the old name, switch to `ghcr.io/francisrath/pdb-print`.
 On stop, the agent lets a print in progress finish (up to 2 minutes), hence `--stop-timeout 130`.
 The web UI binds loopback only, so `--network host` makes it reachable at `http://127.0.0.1:8631`
 on the host (and lets it find network printers). Until Part-DB is connected, the setup wizard is
@@ -207,14 +206,16 @@ and saves the result as `offset_mm`.
 <p align="center"><img src="docs/images/web-ui.png" width="700" alt="The pdb-print web UI: Part-DB connected with a read-only token; three printers (a Brother QL-810W and a Zebra GK420d on the network, both OK with their media, and a Niimbot B21S on a serial port that is not plugged in), each with a Test print button; two label profiles mapped to printers, each with a bookmarklet to drag to the bookmarks bar"></p>
 
 In the web UI (`pdb-print serve`, `http://127.0.0.1:8631`): connect Part-DB, add printers, map label
-profiles to printers, then drag the generated bookmarklet to your bookmarks bar. On a part or
+profiles to printers (with a single printer every profile goes to it), then drag the generated bookmarklet to your bookmarks bar. On a part or
 storage-location page in Part-DB, clicking it opens a small window that prints the label. The bookmarklet
 signs each request with a per-install key, so other websites can't print through the agent without a
 click. Part-DB may run anywhere: the agent fetches the label from Part-DB itself.
 
-A proposed Part-DB change adds a Print button and printer icons to Part-DB itself (draft, see
-[#1625](https://github.com/Part-DB/Part-DB-server/issues/1625)). With such a Part-DB, click
-"Connect Part-DB's print button to this agent" in the UI once; the button then works like the bookmarklet.
+Part-DB itself has a Print button and printer icons since
+[#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) (merged 2026-12-07, in the next Part-DB release).
+An admin first switches the feature on (it is off by default): System → Settings → Misc → Local print agent →
+"Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
+then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
 
 **Experimental:** with a Part-DB that has the proposed print job API (not in upstream Part-DB yet; the API may
 still change), `serve` also fetches print jobs from Part-DB: it reports
@@ -240,7 +241,7 @@ pdb-print report                                          # a file for a GitHub 
 ```
 
 `--printer` may be left out of `print --profile` when the config maps that profile to a printer (the web
-UI does). Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
+UI does), or when only one printer is set up. Add `--dry-run job.bin` to `print` or `printers test` to write the printer byte stream instead.
 `pdb-print` with no command lists every command and flag.
 
 The config (YAML) is `<OS config dir>/pdb-print/config.yaml` (the Debian package uses
@@ -249,12 +250,16 @@ it; to edit it by hand see `config.example.yaml`. Each printer names its `model`
 which picks the driver; a config with an unknown or missing model doesn't load. Part-DB's address and
 token can also come from `PDB_PRINT_URL` and `PDB_PRINT_TOKEN` (see `.env.example`).
 
-USB printers on Linux and Windows are found by `usb_id` (and `serial`, for two identical printers) at every
+USB printers on Linux, Windows and macOS are found by `usb_id` (and `serial`, for two identical printers) at every
 job, so replugging doesn't matter; `device: /dev/usb/lpN` works too on Linux. On Windows pdb-print uses the
 built-in "USB Printing Support" driver: no driver to install or swap, and the printer keeps its Windows print
 queue: Brother's own driver and software (P-touch Editor) can print between pdb-print jobs, just not at the
-same moment (the two jobs would mix). USB on macOS isn't
-supported yet. `mirror: true` and `upside_down: true` flip
+same moment (the two jobs would mix). On macOS USB goes through the helper `pdb-print-usb`, shipped next to
+`pdb-print` in the macOS archive and the Homebrew cask; it needs no driver and asks for no permission. macOS
+adds its own (driverless) print queue for some printers, such as the QL-810W; it and pdb-print take turns:
+a pdb-print job right after one of that queue's waits up to 15 s for the printer, then 5 s more while the printer
+finishes that label. That queue defaults
+to the smallest label size (12×12 mm on a QL), so pick the real size when you print through it. `mirror: true` and `upside_down: true` flip
 the printed image.
 
 `discover` only connects to the print port and asks SNMP; it never sends anything a printer could
@@ -314,8 +319,8 @@ in when a status read says nothing. `pdb-print printers status ql810` and the we
 
 ### Brother QL
 
-Over the network (port 9100), or USB on Linux through the `usblp` driver (add the user to group `lp`) and on
-Windows.
+Over the network (port 9100), or USB on Linux through the `usblp` driver (add the user to group `lp`), on
+Windows and on macOS.
 On the network the agent reads the printer over SNMP (UDP 161) before each job: the loaded roll, errors
 (cover open, wrong media, empty) and, after sending, whether the label actually printed.
 
@@ -323,7 +328,7 @@ On the network the agent reads the printer over SNMP (UDP 161) before each job: 
 
 The PT-9500PC, and the newer P-touch printers (PT-E550W, PT-P750W, PT-P900 series …, see
 [docs/printers.md](docs/printers.md)), over USB (Linux through the `usblp` driver, add the user to group
-`lp`; Windows); the network models also over the network, the PT-P710BT and PT-P910BT over Bluetooth Classic. It reads the loaded tape and
+`lp`; Windows; macOS); the network models also over the network, the PT-P710BT and PT-P910BT over Bluetooth Classic. It reads the loaded tape and
 errors before each job, sends a batch label by label and waits for each to be printed. Labels print at
 true size: design the Part-DB profile at the full tape width and keep the unprintable edges clear (4.5 mm
 on 36 mm tape, about 1 mm on narrower tapes). Part-DB places label content over the whole page, so for
@@ -336,7 +341,7 @@ next print (or press the cut button); a batch on laminated tape comes out as one
 
 ### Zebra (ZPL)
 
-Over the network (port 9100) or USB (Linux, Windows), at 203 or 300 dpi; the mobile ZQ printers also over
+Over the network (port 9100) or USB (Linux, Windows, macOS), at 203 or 300 dpi; the mobile ZQ printers also over
 Bluetooth Classic (`kind: bt`, with the printer set to ZPL). Zebras don't report their label *width*,
 so set `media:` to the loaded size (`label-102x102` for 4×4", `label-102x152` for 4×6" …; `pdb-print media`
 lists them); the printer's reported label length is checked against it. Every label goes as one compressed
@@ -348,7 +353,7 @@ non-Zebra might print).
 ### Zebra EPL2 (LP/TLP 2824, 2844 …)
 
 Older Zebra/Eltron desktops that speak only EPL2: `model:` LP2824, TLP2824, LP2844, TLP2844, TLP3842 (300 dpi)
-and TLP2746e over USB (Linux, Windows) or their internal ZebraNet print server (TCP 9100); LP/TLP2722, LP/TLP2742 and
+and TLP2746e over USB (Linux, Windows, macOS) or their internal ZebraNet print server (TCP 9100); LP/TLP2722, LP/TLP2742 and
 TLP3742 only through an external ZebraNet PrintServer II (they have no USB). Models with "-Z" or "Plus" speak ZPL:
 use the Zebra (ZPL) section. **Untested**: written from Zebra's EPL Programming Guide, no EPL printer was at hand.
 
@@ -370,7 +375,7 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 ### TSC and other TSPL printers
 
 TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). **None of them has
-been tested on a real printer yet.** Over USB (Linux, Windows), the network (port 9100) on models with Ethernet, or
+been tested on a real printer yet.** Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
 Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. They aren't recognised automatically
 (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
@@ -395,7 +400,7 @@ media (`BLINE`) isn't supported yet.
 
 `model:` a DYMO LabelWriter 330/400/450 series or 4XL (`LabelWriter-450`, `LabelWriter-4XL` …; every model in
 [docs/printers.md](docs/printers.md)). They are USB printer-class devices, so they print
-over USB like the Brother printers: Linux's `usblp` (group `lp`) or Windows. The driver speaks DYMO's published raster
+over USB like the Brother printers: Linux's `usblp` (group `lp`), Windows or macOS. The driver speaks DYMO's published raster
 protocol (LabelWriter 400/450 Series Technical Reference): one raster line per dot row at 300 dpi, `ESC L`
 set to the label length so the printer finds the next label, a short feed between labels and a feed to the
 tear bar after the last. DYMOs don't report which labels are loaded, so set `media:` to the roll's DYMO
