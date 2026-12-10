@@ -100,6 +100,8 @@ models:
     match: {status_code: 0x33, usb: ["04f9:2029"], ieee1284_model: QL-580N, snmp_descr: "QL-580N"}
     media: *dk
     quirks: {<<: *ql, superfine: true}
+    tested: community
+    tested_note: "tested by @MayNiklas, 2026-12 (TCP, SNMP v1 status; #89)"
   - id: QL-700
     vendor: Brother
     driver: brother

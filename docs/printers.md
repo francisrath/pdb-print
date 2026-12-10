@@ -36,7 +36,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | QL-1115NWB | Network, USB | brother/ql |  |
 | 🟡 | QL-560 | USB | brother/ql |  |
 | 🟡 | QL-570 | USB | brother/ql |  |
-| 🟡 | QL-580N | Network, USB | brother/ql |  |
+| ✅ community | QL-580N | Network, USB | brother/ql | tested by @MayNiklas, 2026-12 (TCP, SNMP v1 status; #89) |
 | 🟡 | QL-700 | USB | brother/ql |  |
 | 🟡 | QL-710W | Network, USB | brother/ql |  |
 | 🟡 | QL-720NW | Network, USB | brother/ql |  |
