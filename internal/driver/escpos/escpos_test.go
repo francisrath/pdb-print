@@ -592,28 +592,45 @@ func TestPrintCtxDuringDrainSendsNothing(t *testing.T) {
 	}
 }
 
-// The RG-MTP80B can drop its GS r answer when a poll crosses it: each poll asks again. A spare answer
-// doesn't confirm the next label, which in the second case runs out of paper.
+// The RG-MTP80B can drop its GS r answer when a poll crosses it: each poll asks again.
 func TestPrintAsksAgainForDroppedAnswer(t *testing.T) {
-	for _, second := range [][]byte{{0x00}, {0x32}} { // what label 2 gets: the GS r answer, or a poll's "paper out"
-		f, asked := &fake{}, 0
-		f.onGSR = func() {
-			switch asked++; asked {
-			case 2: // label 1: the first answer was dropped, the second comes with a spare
-				f.in = append(f.in, 0x00, 0x00)
-			case 3:
-				f.in = append(f.in, second...)
-			}
+	f, asked := &fake{}, 0
+	f.onGSR = func() {
+		if asked++; asked > 1 { // label 1's first answer is dropped
+			f.in = append(f.in, 0x00)
 		}
-		d := newDriver(t, false)
-		d.poll = 5 * time.Millisecond
-		res, err := d.Print(context.Background(), f, pagesJob(2))
-		var de *driver.Error
-		switch {
-		case second[0] == 0x00 && (err != nil || !res.Confirmed):
-			t.Errorf("both printed: %+v %v", res, err)
-		case second[0] != 0x00 && (!errors.As(err, &de) || de.Code != driver.NoMedia || !strings.Contains(de.Detail, "1 of 2 labels printed")):
-			t.Errorf("label 2 out of paper: %+v %v", res, err)
+	}
+	d := newDriver(t, false)
+	d.poll = 5 * time.Millisecond
+	if res, err := d.Print(context.Background(), f, pagesJob(2)); err != nil || !res.Confirmed {
+		t.Errorf("%+v %v", res, err)
+	}
+}
+
+// When the first answer was only slow, the repeat is answered too, up to 315 ms later (RG-MTP80B over
+// USB). That spare answer must not confirm the next label, which here runs out of paper.
+func TestPrintLateSpareAnswerIsNotTheNextLabels(t *testing.T) {
+	f, asked := &fake{}, 0
+	var spareAt time.Time
+	f.onGSR = func() {
+		switch asked++; asked {
+		case 2: // label 1's repeat: the first answer is here, the second on its way
+			f.in = append(f.in, 0x00)
+			spareAt = time.Now().Add(20 * time.Millisecond)
+		case 3: // label 2
+			f.replies = [][]byte{nil, {0x32}} // GS r: silence; poll: out of paper
 		}
+	}
+	f.onRead = func() {
+		if !spareAt.IsZero() && time.Now().After(spareAt) {
+			f.in, spareAt = append(f.in, 0x00), time.Time{}
+		}
+	}
+	d := newDriver(t, false)
+	d.poll, d.confirm = 50*time.Millisecond, time.Second
+	res, err := d.Print(context.Background(), f, pagesJob(2))
+	var de *driver.Error
+	if !errors.As(err, &de) || de.Code != driver.NoMedia || !strings.Contains(de.Detail, "1 of 2 labels printed") {
+		t.Errorf("%+v %v", res, err)
 	}
 }
