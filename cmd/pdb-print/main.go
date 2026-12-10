@@ -959,9 +959,9 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 
 // printSerialPorts lists serial ports: nothing says what is plugged in, so the user picks the model.
 func printSerialPorts(w io.Writer, ports []string) {
-	fmt.Fprintln(w, "\nSerial ports (pdb-print can't tell what is connected: set model and baud yourself):")
+	fmt.Fprintln(w, "\nSerial ports (pdb-print can't tell what is connected: set model, and baud if the printer isn't at 9600):")
 	for _, p := range ports {
-		fmt.Fprintf(w, "  %s\n     transport: {kind: serial, device: %q, baud: 9600}\n", p, p)
+		fmt.Fprintf(w, "  %s\n     transport: {kind: serial, device: %q}\n", p, p)
 	}
 }
 
