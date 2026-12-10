@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,19 +40,16 @@ type State struct {
 
 // Query reads the printer's state. Timeout applies per request.
 func Query(ctx context.Context, host, community string, timeout time.Duration) (*State, error) {
-	g := &gosnmp.GoSNMP{Target: host, Port: 161, Community: community, Version: gosnmp.Version2c,
-		Timeout: timeout, Retries: 0, Context: ctx}
-	if err := g.Connect(); err != nil {
+	return withFallback(ctx, host, community, timeout, query)
+}
+
+func query(g *gosnmp.GoSNMP) (*State, error) {
+	variables, err := get(g, []string{oidDeviceDescr, oidDeviceStatus, oidPrinterState, oidDisplay, oidMediaName})
+	if err != nil {
 		return nil, err
 	}
-	defer g.Conn.Close()
-
-	res, err := g.Get([]string{oidDeviceDescr, oidDeviceStatus, oidPrinterState, oidDisplay, oidMediaName})
-	if err != nil {
-		return nil, fmt.Errorf("snmp %s: %w", host, err)
-	}
 	s := &State{}
-	for _, v := range res.Variables {
+	for _, v := range variables {
 		switch strings.TrimPrefix(v.Name, ".") {
 		case oidDeviceDescr:
 			s.Model = str(v)
@@ -66,7 +64,7 @@ func Query(ctx context.Context, host, community string, timeout time.Duration) (
 		}
 	}
 	if s.Model == "" {
-		return nil, fmt.Errorf("snmp %s: no printer data (wrong community?)", host)
+		return nil, errors.New("no printer data (wrong community?)")
 	}
 	// GETNEXT walk (the QL-810W doesn't answer GETBULK). Best effort: one lost UDP packet
 	// here mustn't discard the state from the Get above; Problem() still reports a down
@@ -141,18 +139,16 @@ const oidSysDescr = "1.3.6.1.2.1.1.1.0"
 // description (Brother: "Brother QL-810W") and sysDescr (Brother: the network card, e.g.
 // "Brother NC-36002w, Firmware …"), joined with "; ". Either may be missing.
 func Describe(ctx context.Context, host, community string, timeout time.Duration) (string, error) {
-	g := &gosnmp.GoSNMP{Target: host, Port: 161, Community: community, Version: gosnmp.Version2c,
-		Timeout: timeout, Retries: 0, Context: ctx}
-	if err := g.Connect(); err != nil {
-		return "", err
-	}
-	defer g.Conn.Close()
-	res, err := g.Get([]string{oidDeviceDescr, oidSysDescr})
+	return withFallback(ctx, host, community, timeout, describe)
+}
+
+func describe(g *gosnmp.GoSNMP) (string, error) {
+	variables, err := get(g, []string{oidDeviceDescr, oidSysDescr})
 	if err != nil {
 		return "", err
 	}
 	var parts []string
-	for _, v := range res.Variables {
+	for _, v := range variables {
 		if v.Type == gosnmp.OctetString {
 			if t := strings.TrimSpace(str(v)); t != "" {
 				parts = append(parts, t)
@@ -160,7 +156,53 @@ func Describe(ctx context.Context, host, community string, timeout time.Duration
 		}
 	}
 	if len(parts) == 0 {
-		return "", errors.New("snmp: no description")
+		return "", errors.New("no description")
 	}
 	return strings.Join(parts, "; "), nil
+}
+
+func withFallback[T any](ctx context.Context, host, community string, timeout time.Duration, read func(*gosnmp.GoSNMP) (T, error)) (T, error) {
+	attempt := func(version gosnmp.SnmpVersion) (T, error) {
+		g := &gosnmp.GoSNMP{Target: host, Port: 161, Community: community, Version: version,
+			Timeout: timeout, Retries: 0, Context: ctx}
+		if err := g.Connect(); err != nil {
+			var zero T
+			return zero, err
+		}
+		defer g.Conn.Close()
+		return read(g)
+	}
+
+	value, v2Err := attempt(gosnmp.Version2c)
+	if v2Err == nil {
+		return value, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return value, err
+	}
+	value, v1Err := attempt(gosnmp.Version1)
+	if v1Err != nil {
+		return value, fmt.Errorf("snmp %s: v2c: %w; v1: %w", host, v2Err, v1Err)
+	}
+	return value, nil
+}
+
+func get(g *gosnmp.GoSNMP, oids []string) ([]gosnmp.SnmpPDU, error) {
+	for len(oids) > 0 {
+		res, err := g.Get(oids)
+		if err != nil {
+			return nil, err
+		}
+		if res.Error == gosnmp.NoError {
+			return res.Variables, nil
+		}
+		// In v1, a missing OID fails the entire request. Drop the OID named by
+		// the one-based error index and retry the remaining fields.
+		index := int(res.ErrorIndex) - 1
+		if g.Version != gosnmp.Version1 || res.Error != gosnmp.NoSuchName || index < 0 || index >= len(oids) {
+			return nil, fmt.Errorf("GET returned %s (index %d)", res.Error, res.ErrorIndex)
+		}
+		oids = slices.Delete(oids, index, index+1)
+	}
+	return nil, nil
 }
