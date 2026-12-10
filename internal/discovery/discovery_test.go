@@ -452,6 +452,25 @@ func TestESCPOSIDDropsStaleAnswer(t *testing.T) {
 	}
 }
 
+// statusStream answers every read with a status byte.
+type statusStream struct{ reads int }
+
+func (*statusStream) Write(p []byte) (int, error) { return len(p), nil }
+func (f *statusStream) Read(p []byte) (int, error) {
+	if f.reads++; f.reads > 5000 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	p[0] = 0x12
+	return 1, nil
+}
+
+func TestESCPOSIDEndsOnStatusStream(t *testing.T) {
+	f := &statusStream{}
+	if got, answered := escposID(f); got != "" || answered || f.reads > 1000 {
+		t.Errorf("got %q, %v after %d reads", got, answered, f.reads)
+	}
+}
+
 func TestLANSubnets(t *testing.T) {
 	pfx := func(s ...string) []netip.Prefix {
 		var ps []netip.Prefix

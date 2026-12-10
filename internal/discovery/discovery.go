@@ -508,8 +508,9 @@ func escposID(t io.ReadWriter) (string, bool) {
 		}
 		var got []byte
 		buf := make([]byte, 64)
-		for !bytes.Contains(got, []byte{0}) && len(got) < 256 {
+		for read := 0; !bytes.Contains(got, []byte{0}) && read < 256; {
 			k, err := t.Read(buf)
+			read += k
 			got = append(got, buf[:k]...)
 			// a late status answer (GS r, DLE EOT: the RG-MTP80B's can come after the drain) is a control byte
 			got = bytes.TrimLeftFunc(got, func(r rune) bool { return r < ' ' })
