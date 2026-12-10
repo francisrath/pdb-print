@@ -299,6 +299,16 @@ works the same on every printer; what moves past an edge is cut off. `pdb-print 
 label: a frame on the label's very edge and a scale in the middle of each side with a bar every mm, the
 first on the edge. A lined-up print shows the whole frame and every scale's edge bar.
 
+### Labels print at true size
+
+A label prints 1:1: a 29×46 mm Part-DB profile comes out 29×46 mm on every printer, so barcodes and QR codes
+keep their size. Most printers can't print to the very edge of the media: Brother DK rolls lose about
+1.5 mm each side (and die-cut DK labels about 3 mm at each end), P-touch tape 0.7–4.5 mm each side, receipt
+paper 4.5 mm (57 mm) or 4 mm (80 mm). Leave that margin clear in the label profile; ink there is trimmed and
+the job reports it (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`).
+Part-DB's default page margins (about 3 mm top and bottom, 1.6 mm left and right) already keep it clear across a
+DK roll.
+
 ### The loaded roll decides the media
 
 For printers that report their roll (Brother QL and P-touch), swap a 29 mm roll for 12 mm and the next
@@ -307,7 +317,7 @@ continuous tape needs one side of the label to match the tape width (±0.6 mm, a
 both sides (width ±0.6 mm, length ±1 mm), turned if needed. A label that doesn't fit is refused, and
 Part-DB shows why on its agents page, e.g.
 `MEDIA_MISMATCH: label is 29×46 mm (needs 29 mm tape), printer has dk-22214 (12 mm tape) loaded`
-(`allow_scaling: true` prints it scaled instead). `media:` in the config is only a fallback for when the
+(`allow_scaling: true` prints it scaled to the print area instead). `media:` in the config is only a fallback for when the
 printer doesn't report its roll (SNMP off, no status reply); `auto`, the default, means no fallback.
 `media_allowed: [dk-22210, dk-22214, dk-11204]` refuses other rolls. A roll seen in the last 30 s stands
 in when a status read says nothing. `pdb-print printers status ql810` and the web UI show

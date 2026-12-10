@@ -338,8 +338,9 @@ read-only token has. Agents and jobs are visible to their owner (and the sender,
 PDF ──► PDFium (wasm) or pdftoppm ──► page at exact head dots ──► threshold ──► rotate / mirror ──► trim to print area ──► driver
 ```
 
-1. **Size the target exactly.** Cross-feed dots = media width × model dpi, clamped to the printable dots
-   (QL 29 mm → 306); the feed axis likewise, or the page's aspect ratio on continuous media. The page is
+1. **Size the target exactly, 1:1.** Cross-feed dots = the whole media width × model dpi (QL 29 mm → 343);
+   the feed axis likewise, or the page's aspect ratio on continuous media. A page scaled because it doesn't
+   match (`allow_scaling`) is fitted to the print area instead (QL 29 mm → 306). The page is
    rendered straight to that size, never rendered large and resampled, because resampling smears QR
    modules.
 2. **No anti-aliasing** (PDFium's no-smooth text/image/path flags, plus print mode), so barcodes stay
@@ -347,8 +348,9 @@ PDF ──► PDFium (wasm) or pdftoppm ──► page at exact head dots ──
 3. **Threshold** to pure black/white (configurable `threshold`). No dithering.
 4. **Orientation:** `rotate: auto` per §5.2, else explicit; `mirror` and `upside_down` on top (set by the
    setup wizard's test print).
-5. **Print area:** on tape with unprintable edges the label is rendered at full width and the edges are
-   trimmed, with a warning in the job result when ink was lost.
+5. **Print area:** on media with unprintable edges (DK rolls, TZe tape, receipt paper) and die-cut labels
+   with unprintable ends (DK) the label is rendered at full size and the edges and ends are trimmed, with a
+   warning in the job result when ink was lost. The label profile leaves that margin clear.
 6. **Limits:** 10 MB per PDF, 500 pages, 256 MiB of raster per call.
 7. **Engines:** PDFium runs in wazero, compiled once and cached on amd64/arm64. On 32-bit ARM wazero only
    interprets (minutes per label on a Pi 1), so `pdftoppm: auto` runs poppler's `pdftoppm` as a process
@@ -711,6 +713,7 @@ event subscriptions (#1339). Implemented as the draft PRs in §12.
 | 8 | Push on Part-DB | Mercure, off unless configured; FrankenPHP's built-in hub, or a sidecar for the Apache image |
 | 9 | Name | `pdb-print` (repository and CLI; renamed from partdb-print-agent in 2026-11) |
 | 10 | Compatibility | Pre-release: no backwards-compatibility code; breaking config changes go in the release notes |
+| 11 | Label scale | **1:1** on every printer (2026-12-10, #91): the label profile leaves the unprintable edges clear, ink there is trimmed with a warning; only `allow_scaling` scales, a mismatched page, to the print area |
 
 ---
 

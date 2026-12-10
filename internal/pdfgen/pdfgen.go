@@ -83,10 +83,15 @@ func TestCardTagged(wMM, hMM float64, lines []string, tag string) []byte {
 	return Page(wMM, hMM, testCard(wMM, hMM, lines, tag))
 }
 
-// TestCardOn is a cardMM-wide test card centred on a wider pageMM×hMM page
-// (tape: the card covers the print area, the unprintable edges stay blank).
-func TestCardOn(pageMM, cardMM, hMM float64, lines []string) []byte {
-	return Page(pageMM, hMM, fmt.Sprintf("q 1 0 0 1 %.3f 0 cm\n%sQ\n", (pageMM-cardMM)/2, testCard(cardMM, hMM, lines, "")))
+// TestCardOn is a cardW×cardH test card centred on a larger pageW×pageH page (media the printer
+// can't print to the edge: the card covers the print area, the unprintable edges stay blank).
+func TestCardOn(pageW, pageH, cardW, cardH float64, lines []string, tag string) []byte {
+	return Page(pageW, pageH, centred(pageW, pageH, cardW, cardH, testCard(cardW, cardH, lines, tag)))
+}
+
+// centred moves content drawn for a cardW×cardH area to the middle of a pageW×pageH page.
+func centred(pageW, pageH, cardW, cardH float64, content string) string {
+	return fmt.Sprintf("q 1 0 0 1 %.3f %.3f cm\n%sQ\n", (pageW-cardW)/2, (pageH-cardH)/2, content)
 }
 
 func testCard(wMM, hMM float64, lines []string, tag string) string {
@@ -117,6 +122,9 @@ func testCard(wMM, hMM float64, lines []string, tag string) string {
 	}
 	y -= size * 1.3
 	for _, s := range lines {
+		if y < 3 { // a short label: the lines that don't fit are left out, not drawn past its edge
+			break
+		}
 		// shrink long lines to fit the width; rounded down because Tf is written with 2 decimals
 		fs := math.Floor(min(size, (wMM-5.5)/max(textWidthEm(s), 0.001))*100) / 100
 		fmt.Fprintf(&c, "BT /F1 %.2f Tf 3 %.2f Td (%s) Tj ET\n", fs, y, Text(s))

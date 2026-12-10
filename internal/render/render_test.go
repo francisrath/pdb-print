@@ -341,3 +341,32 @@ func TestNewWithoutStdio(t *testing.T) {
 	}
 	r.Close()
 }
+
+// A page that matches the media renders at the whole media's dots (1:1); one that doesn't (only
+// with CheckSize off) is fitted to the print area.
+func TestLayoutOneToOne(t *testing.T) {
+	o := Options{WidthDots: 343, FitWidthDots: 306, MediaWidthMM: 29}
+	for _, tc := range []struct {
+		wMM, hMM float64
+		w, h     int
+	}{
+		{29, 46, 343, 544}, // 1:1, the edges trimmed later
+		{46, 29, 343, 544}, // turned
+		{12, 16, 306, 408}, // scaled: the print area, aspect kept
+	} {
+		budget := 1 << 30
+		if _, w, h, err := layout(tc.wMM/mmPerPt, tc.hMM/mmPerPt, o, &budget, budget); err != nil || w != tc.w || h != tc.h {
+			t.Errorf("%gx%g: %d×%d %v, want %d×%d", tc.wMM, tc.hMM, w, h, err, tc.w, tc.h)
+		}
+	}
+	die := Options{WidthDots: 201, LengthDots: 638, FitWidthDots: 165, FitLengthDots: 566, MediaWidthMM: 17, MediaLengthMM: 54}
+	for _, tc := range []struct {
+		wMM, hMM float64
+		w, h     int
+	}{{17, 54, 201, 638}, {29, 90, 165, 566}} {
+		budget := 1 << 30
+		if _, w, h, err := layout(tc.wMM/mmPerPt, tc.hMM/mmPerPt, die, &budget, budget); err != nil || w != tc.w || h != tc.h {
+			t.Errorf("die-cut %gx%g: %d×%d %v, want %d×%d", tc.wMM, tc.hMM, w, h, err, tc.w, tc.h)
+		}
+	}
+}
