@@ -204,7 +204,7 @@ func TestMatchesSNMP(t *testing.T) {
 	for descr, want := range map[string]string{
 		"Brother QL-810W; Brother NC-36002w, Firmware Ver.1.05": "QL-810W",
 		"Brother QL-580N": "QL-580N",
-		"Brother QL-580N; Brother NC-xxxx (print server)": "QL-580N", // sysDescr made up
+		"Brother QL-580N; Brother NC-12002h, Firmware Ver.1.01  (08.10.28),MID 8V7107": "QL-580N", // a real one (#89)
 	} {
 		var got []string
 		for _, id := range db.ModelIDs() {
