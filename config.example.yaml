@@ -34,7 +34,7 @@ printers:
     # SNMP (UDP 161, on by default) reports the loaded roll, errors and finished prints.
     # snmp_community: public    # if you changed it in the printer's web settings
     # no_snmp: true             # fall back to the TCP status (network QLs don't answer it)
-    # allow_scaling: true       # print labels that don't match the roll by scaling instead of refusing
+    # allow_scaling: true       # print labels that don't match the roll scaled to its print area instead of refusing
     # mirror: true              # print flipped left-right (set by the setup wizard's test print)
     # upside_down: true         # turn the print 180°, on top of rotate (likewise)
     # offset_mm: {x: -1.5, y: -1}   # move the print on the label, mm as the label reads (x right, y down;
