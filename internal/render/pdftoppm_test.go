@@ -154,6 +154,8 @@ func TestPdftoppmMatchesPDFium(t *testing.T) {
 		{"/Rotate 90 in the PDF", withRotate(testPDF(46, 29, "AMS1117-3.3"), 90), Options{WidthDots: 306, MediaWidthMM: 29}},
 		{"two pages", pdfgen.Pages(29, 46, "0 g 2 2 10 10 re f", "0 g 2 2 10 10 re f"), Options{WidthDots: 306, MediaWidthMM: 29}},
 		{"threshold", testPDF(29, 46, "x"), Options{WidthDots: 306, MediaWidthMM: 29, Threshold: 200}},
+		{"true size on receipt paper", testPDF(29, 46, "AMS1117-3.3"), Options{WidthDots: 640, FitWidthDots: 576, MediaWidthMM: 80, AnySize: true}},
+		{"true size, fixed rotation", testPDF(29, 46, "AMS1117-3.3"), Options{WidthDots: 640, FitWidthDots: 576, MediaWidthMM: 80, AnySize: true, Rotate: "0"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,17 +228,17 @@ func TestShiftFollowsRotation(t *testing.T) {
 	for q := range 4 {
 		for _, d := range [][2]int{{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {2, -1}, {-3, 2}, {9, 0}} {
 			want := page()
-			shift(want, 0, d[0], d[1])
+			shift(want, 0, float64(d[0]), float64(d[1]), 0)
 			want = rotateCW(want, q)
 			got := rotateCW(page(), q)
-			shift(got, q, d[0], d[1])
+			shift(got, q, float64(d[0]), float64(d[1]), 0)
 			if !bytes.Equal(got.Pix, want.Pix) {
 				t.Errorf("q=%d d=%v:\ngot  %v\nwant %v", q, d, got.Pix, want.Pix)
 			}
 		}
 	}
 	img := page()
-	shift(img, 0, 1, 1) // (1,1) moves to (2,2); (4,0) moves past the right edge
+	shift(img, 0, 1, 1, 0) // (1,1) moves to (2,2); (4,0) moves past the right edge
 	for i, v := range img.Pix {
 		if black := i == 2*img.Stride+2; (v == 0) != black {
 			t.Fatalf("shift(1,1): pixel %d = %d", i, v)

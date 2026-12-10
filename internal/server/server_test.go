@@ -602,6 +602,22 @@ func TestSavePrinterKeepsFixes(t *testing.T) {
 	}
 }
 
+// Editing a printer keeps superfine where the model takes it; changing to a model without it saves at
+// standard resolution instead of failing (the form has no resolution field).
+func TestSavePrinterResolution(t *testing.T) {
+	for _, tc := range []struct{ model, want string }{{"QL-820NWB", config.ResolutionSuperfine}, {"QL-1110NWB", ""}} {
+		h := newHarness(t)
+		h.srv.cfg.Printers[0].Model, h.srv.cfg.Printers[0].Resolution = "QL-810W", config.ResolutionSuperfine
+		p := h.srv.cfg.Printers[0]
+		h.post("/printers", url.Values{"id": {p.ID}, "name": {"Desk"}, "model": {tc.model}, "host": {p.Transport.Host},
+			"port": {"9100"}, "media": {p.Media}})
+		got, err := h.srv.config().Printer(p.ID)
+		if err != nil || got.Model != tc.model || got.Resolution != tc.want {
+			t.Errorf("%s: %+v %v", tc.model, got, err)
+		}
+	}
+}
+
 // Connecting a Part-DB starts fetching its jobs without a restart.
 func TestSaveInstanceStartsJobs(t *testing.T) {
 	h := newHarness(t)

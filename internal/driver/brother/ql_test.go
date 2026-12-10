@@ -336,6 +336,37 @@ func TestQLShortDieCutNotPadded(t *testing.T) {
 	}
 }
 
+func TestQL580NSuperfine(t *testing.T) {
+	model, _ := devicedb.Default().Model("QL-580N")
+	d := newQL(model, driver.Options{Superfine: true})
+	var b bytes.Buffer
+	continuous := dk(t, "dk-22210")
+	job := &driver.Job{Pages: []*image.Gray{testPage(306, 200)}, Media: &continuous}
+	if err := d.Encode(&b, job); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b.Bytes(), []byte{0x1b, 'i', 'K', 0x48}) {
+		t.Error("expanded mode should enable both high resolution and cut at end")
+	}
+	if !bytes.Contains(b.Bytes(), []byte{0x1b, 'i', 'd', 35, 0}) {
+		t.Error("continuous feed margin should use the specified 35-dot command value")
+	}
+	if n := bytes.Count(b.Bytes(), []byte{'g', 0}); n != 300 {
+		t.Errorf("%d raster lines, want the 300-line Superfine minimum", n)
+	}
+
+	dieCut := dk(t, "dk-11204")
+	job.Media = &dieCut
+	job.Pages = []*image.Gray{white(dieCut.PrintableWidthDots, 2*dieCut.PrintableLengthDots)}
+	if err := d.validate(job); err != nil {
+		t.Fatalf("full-length Superfine die-cut label: %v", err)
+	}
+	job.Pages[0] = white(dieCut.PrintableWidthDots, 2*dieCut.PrintableLengthDots+1)
+	if err := d.validate(job); err == nil {
+		t.Error("oversized Superfine die-cut label accepted")
+	}
+}
+
 func TestQLPrintCancelledSendsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

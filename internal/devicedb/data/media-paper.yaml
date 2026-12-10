@@ -1,4 +1,5 @@
-# Continuous thermal paper rolls.
+# Continuous thermal paper rolls. any_size: a label of any size that fits the print area prints at
+# true size, centred, its long side across when that fits.
 media:
-  - {id: paper-57, name: 57 mm thermal paper, kind: continuous, width_mm: 57, width_dots: 456, printable_width_dots: 384, dpi: 203}
-  - {id: paper-80, name: 80 mm thermal paper, kind: continuous, width_mm: 80, width_dots: 640, printable_width_dots: 576, dpi: 203}
+  - {id: paper-57, name: 57 mm thermal paper, kind: continuous, width_mm: 57, width_dots: 456, printable_width_dots: 384, dpi: 203, any_size: true}
+  - {id: paper-80, name: 80 mm thermal paper, kind: continuous, width_mm: 80, width_dots: 640, printable_width_dots: 576, dpi: 203, any_size: true}

@@ -852,19 +852,26 @@ func TestRenderOneToOne(t *testing.T) {
 		wMM, hMM     float64
 		ink          string // content; a frame on the page edge is trimmed
 		scale        bool
+		superfine    bool // 600 dpi along the feed: twice the rows, trimmed at twice the dots
 		w, h         int
 		across, ends bool // trim warnings
 	}{
-		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, 696, 354, false, false},
-		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, 696, 354, false, false},
-		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, 306, 544, true, false},
-		{"17x54 die-cut frame", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, 165, 566, true, true},
-		{"17x54 die-cut, content inside", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, 165, 566, false, false},
-		{"12x16 scaled onto 29 mm fills the print area", "dk-22210", 12, 16, "0 g 0.5 w 0.25 0.25 11.5 15.5 re S", true, 306, 408, false, false},
+		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, false, 696, 354, false, false},
+		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, false, 696, 354, false, false},
+		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, false, 306, 544, true, false},
+		{"17x54 die-cut frame", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, false, 165, 566, true, true},
+		{"17x54 die-cut, content inside", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, false, 165, 566, false, false},
+		{"17x54 die-cut frame, superfine", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, true, 165, 1132, true, true},
+		{"17x54 die-cut, content inside, superfine", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, true, 165, 1132, false, false},
+		{"29x46 on 29 mm, superfine", "dk-22210", 29, 46, "0 g 5 5 10 10 re f", false, true, 306, 1088, false, false},
+		{"12x16 scaled onto 29 mm fills the print area", "dk-22210", 12, 16, "0 g 0.5 w 0.25 0.25 11.5 15.5 re S", true, false, 306, 408, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := logged(t)
 			p := &config.Printer{ID: "ql", Model: "QL-810W", AllowScaling: tc.scale}
+			if tc.superfine {
+				p.Resolution = config.ResolutionSuperfine
+			}
 			pages, warnings, err := s.render(pdfgen.Page(tc.wMM, tc.hMM, tc.ink), p, media(tc.media))
 			if err != nil {
 				t.Fatal(err)
@@ -897,5 +904,43 @@ func TestGeneratedLabelsOnPrintArea(t *testing.T) {
 				t.Errorf("%s on %s: %v %q", name, md.ID, err, warnings)
 			}
 		}
+	}
+}
+
+// Receipt paper has no label size: a 29×46 mm label prints at true size with its long side across,
+// centred in the print area, without allow_scaling.
+func TestRenderTrueSizeOnPaper(t *testing.T) {
+	db := devicedb.Default()
+	model, _ := db.Model("ESCPOS-80")
+	var paper *devicedb.Media
+	for _, md := range db.MediaFor(model) {
+		if md.ID == "paper-80" {
+			paper = &md
+		}
+	}
+	if paper == nil {
+		t.Fatal("no paper-80")
+	}
+	s, _ := logged(t)
+	p := &config.Printer{ID: "pos", Model: "ESCPOS-80"}
+	pages, warnings, err := s.render(pdfgen.Page(29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S"), p, paper)
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("%v %q", err, warnings)
+	}
+	pg := pages[0]
+	if b := pg.Bounds(); b.Dx() != 576 || b.Dy() != 232 {
+		t.Fatalf("page %d×%d dots, want 576×232 (the print area × 29 mm)", b.Dx(), b.Dy())
+	}
+	first, last := -1, -1
+	for x := 0; x < 576; x++ {
+		if pg.GrayAt(x, 116).Y < 128 {
+			if first < 0 {
+				first = x
+			}
+			last = x
+		}
+	}
+	if first < 102 || first > 106 || last < 469 || last > 473 { // 368 dots (46 mm) centred: 104..471
+		t.Errorf("ink spans x %d..%d, want about 104..471", first, last)
 	}
 }
