@@ -28,7 +28,7 @@ models:
   # first job on each connection (as niimblue #108 saw on a D101); the B1 task prints at once (40.27 and 40.36). Its USB-C port
   # is a USB serial device (macOS /dev/cu.usbmodem…, Linux /dev/ttyACM…) speaking the same packets: tested on macOS
   - {<<: *niimbot, id: B21S, dialect: b1, transports: [ble, serial], match: {ble_name: "^B21S-"}, tested: maintainer,
-    tested_note: "Bluetooth LE on a Raspberry Pi and USB serial on macOS, 2026-11 (firmware 40.27 and 40.36)"}
+    tested_note: "Bluetooth LE on a Raspberry Pi and USB serial on macOS, 2026-11 (firmware 40.27 and 40.36); USB serial on Windows 11, 2026-12"}
   # 300 dpi; niimbluelib's table says 591 (B21 Pro) and 567 (B1 Pro) dots, the wiki 576 read from the printers.
   # The advertised name is a guess.
   - {<<: *niimbot, id: B21-PRO, dialect: v4, dpi: 300, head_pins: 576, match: {ble_name: "(?i)^B21[ _-]?PRO-"}}
