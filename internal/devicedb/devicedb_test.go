@@ -17,22 +17,22 @@ func TestDefaultLoads(t *testing.T) {
 }
 
 // The database must describe the printers exactly as the code's tables did before it existed
-// (phase 1: no behaviour change). Snapshot of brotherql/brotherpt LookupMedia and their raster
+// (phase 1: no behaviour change), plus the whole DK roll in dots for 1:1 printing (2026-12-10). Snapshot of brotherql/brotherpt LookupMedia and their raster
 // offsets (rightPins / offsetPins), 2026-11-18: a one-pin change moves every label.
 func TestParityWithTables(t *testing.T) {
 	db := devicedb.Default()
 	for _, want := range []devicedb.Media{
-		{ID: "dk-22214", Name: "12 mm continuous", Kind: "continuous", WidthMM: 12, LengthMM: 0, PrintableWidthDots: 106, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 29},
-		{ID: "dk-22210", Name: "29 mm continuous", Kind: "continuous", WidthMM: 29, LengthMM: 0, PrintableWidthDots: 306, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 6},
-		{ID: "dk-22225", Name: "38 mm continuous", Kind: "continuous", WidthMM: 38, LengthMM: 0, PrintableWidthDots: 413, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
-		{ID: "dk-22223", Name: "50 mm continuous", Kind: "continuous", WidthMM: 50, LengthMM: 0, PrintableWidthDots: 554, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
-		{ID: "dk-n55224", Name: "54 mm continuous", Kind: "continuous", WidthMM: 54, LengthMM: 0, PrintableWidthDots: 590, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 0},
-		{ID: "dk-22205", Name: "62 mm continuous", Kind: "continuous", WidthMM: 62, LengthMM: 0, PrintableWidthDots: 696, WidthDots: 0, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
-		{ID: "dk-11204", Name: "17×54 mm die-cut", Kind: "die_cut", WidthMM: 17, LengthMM: 54, PrintableWidthDots: 165, WidthDots: 0, PrintableLengthDots: 566, DPI: 300, OffsetPins: 0},
-		{ID: "dk-11201", Name: "29×90 mm die-cut", Kind: "die_cut", WidthMM: 29, LengthMM: 90, PrintableWidthDots: 306, WidthDots: 0, PrintableLengthDots: 991, DPI: 300, OffsetPins: 6},
-		{ID: "dk-11208", Name: "38×90 mm die-cut", Kind: "die_cut", WidthMM: 38, LengthMM: 90, PrintableWidthDots: 413, WidthDots: 0, PrintableLengthDots: 991, DPI: 300, OffsetPins: 12},
-		{ID: "dk-11209", Name: "62×29 mm die-cut", Kind: "die_cut", WidthMM: 62, LengthMM: 29, PrintableWidthDots: 696, WidthDots: 0, PrintableLengthDots: 271, DPI: 300, OffsetPins: 12},
-		{ID: "dk-11202", Name: "62×100 mm die-cut", Kind: "die_cut", WidthMM: 62, LengthMM: 100, PrintableWidthDots: 696, WidthDots: 0, PrintableLengthDots: 1109, DPI: 300, OffsetPins: 12},
+		{ID: "dk-22214", Name: "12 mm continuous", Kind: "continuous", WidthMM: 12, LengthMM: 0, PrintableWidthDots: 106, WidthDots: 142, PrintableLengthDots: 0, DPI: 300, OffsetPins: 29},
+		{ID: "dk-22210", Name: "29 mm continuous", Kind: "continuous", WidthMM: 29, LengthMM: 0, PrintableWidthDots: 306, WidthDots: 343, PrintableLengthDots: 0, DPI: 300, OffsetPins: 6},
+		{ID: "dk-22225", Name: "38 mm continuous", Kind: "continuous", WidthMM: 38, LengthMM: 0, PrintableWidthDots: 413, WidthDots: 449, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
+		{ID: "dk-22223", Name: "50 mm continuous", Kind: "continuous", WidthMM: 50, LengthMM: 0, PrintableWidthDots: 554, WidthDots: 591, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
+		{ID: "dk-n55224", Name: "54 mm continuous", Kind: "continuous", WidthMM: 54, LengthMM: 0, PrintableWidthDots: 590, WidthDots: 638, PrintableLengthDots: 0, DPI: 300, OffsetPins: 0},
+		{ID: "dk-22205", Name: "62 mm continuous", Kind: "continuous", WidthMM: 62, LengthMM: 0, PrintableWidthDots: 696, WidthDots: 732, PrintableLengthDots: 0, DPI: 300, OffsetPins: 12},
+		{ID: "dk-11204", Name: "17×54 mm die-cut", Kind: "die_cut", WidthMM: 17, LengthMM: 54, PrintableWidthDots: 165, WidthDots: 201, PrintableLengthDots: 566, LengthDots: 638, DPI: 300, OffsetPins: 0},
+		{ID: "dk-11201", Name: "29×90 mm die-cut", Kind: "die_cut", WidthMM: 29, LengthMM: 90, PrintableWidthDots: 306, WidthDots: 343, PrintableLengthDots: 991, LengthDots: 1063, DPI: 300, OffsetPins: 6},
+		{ID: "dk-11208", Name: "38×90 mm die-cut", Kind: "die_cut", WidthMM: 38, LengthMM: 90, PrintableWidthDots: 413, WidthDots: 449, PrintableLengthDots: 991, LengthDots: 1063, DPI: 300, OffsetPins: 12},
+		{ID: "dk-11209", Name: "62×29 mm die-cut", Kind: "die_cut", WidthMM: 62, LengthMM: 29, PrintableWidthDots: 696, WidthDots: 732, PrintableLengthDots: 271, LengthDots: 343, DPI: 300, OffsetPins: 12},
+		{ID: "dk-11202", Name: "62×100 mm die-cut", Kind: "die_cut", WidthMM: 62, LengthMM: 100, PrintableWidthDots: 696, WidthDots: 732, PrintableLengthDots: 1109, LengthDots: 1181, DPI: 300, OffsetPins: 12},
 		{ID: "tze-6", Name: "6 mm tape", Kind: "continuous", WidthMM: 6, LengthMM: 0, PrintableWidthDots: 64, WidthDots: 84, PrintableLengthDots: 0, DPI: 360, OffsetPins: 160},
 		{ID: "tze-9", Name: "9 mm tape", Kind: "continuous", WidthMM: 9, LengthMM: 0, PrintableWidthDots: 106, WidthDots: 128, PrintableLengthDots: 0, DPI: 360, OffsetPins: 139},
 		{ID: "tze-12", Name: "12 mm tape", Kind: "continuous", WidthMM: 12, LengthMM: 0, PrintableWidthDots: 150, WidthDots: 170, PrintableLengthDots: 0, DPI: 360, OffsetPins: 117},
@@ -352,10 +352,10 @@ func TestAddedModels(t *testing.T) {
 		model, media           string
 		dpi, width, print, off int
 	}{
-		{"QL-810W", "dk-22210", 300, 0, 306, 6}, // unchanged on the 720-pin head
-		{"QL-1100", "dk-22210", 300, 0, 306, 50},
-		{"QL-1100", "dk-22205", 300, 0, 696, 56},
-		{"QL-1110NWB", "dk-22246", 300, 0, 1200, 38},
+		{"QL-810W", "dk-22210", 300, 343, 306, 6}, // unchanged on the 720-pin head
+		{"QL-1100", "dk-22210", 300, 343, 306, 50},
+		{"QL-1100", "dk-22205", 300, 732, 696, 56},
+		{"QL-1110NWB", "dk-22246", 300, 1224, 1200, 38},
 		{"PT-9500PC", "tze-12", 360, 170, 150, 117}, // unchanged
 		{"PT-P750W", "tze-12", 180, 84, 70, 29},
 		{"PT-P900", "tze-36", 360, 512, 454, 61},

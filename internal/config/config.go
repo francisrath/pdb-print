@@ -128,8 +128,8 @@ type Printer struct {
 	// for a printer whose print doesn't line up with the label's edges. Content moved past an edge is cut off.
 	// Found with the calibration label (setup wizard, or `pdb-print printers calibrate`).
 	Offset Offset `yaml:"offset_mm,omitempty"`
-	// AllowScaling prints labels whose size doesn't match the media by scaling them,
-	// instead of refusing with MEDIA_MISMATCH.
+	// AllowScaling prints labels whose size doesn't match the media scaled to its print area,
+	// instead of refusing with MEDIA_MISMATCH. Matching labels always print 1:1.
 	AllowScaling bool `yaml:"allow_scaling,omitempty"`
 	// Fixes picked from the setup wizard's test print, applied after rendering.
 	Mirror     bool `yaml:"mirror,omitempty"`      // flip left and right

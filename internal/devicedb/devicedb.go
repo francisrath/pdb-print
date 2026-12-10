@@ -41,7 +41,10 @@ type Media struct {
 	// labels are drawn across the full tape and the unprintable edges trimmed); 0 = same.
 	WidthDots           int `yaml:"width_dots"`
 	PrintableLengthDots int `yaml:"printable_length_dots"` // 0 for continuous
-	DPI                 int `yaml:"dpi"`
+	// LengthDots is the whole label length in dots when longer than the printable length (die-cut
+	// labels whose ends the printer can't reach: the label is drawn 1:1, the ends trimmed); 0 = same.
+	LengthDots int `yaml:"length_dots"`
+	DPI        int `yaml:"dpi"`
 	// OffsetPins are the unprinted head pins before the printable area.
 	OffsetPins int `yaml:"offset_pins"`
 	// EdgeMM is the unprintable edge per side across the media (guidance for label design).
@@ -402,7 +405,10 @@ func (db *DB) MediaFor(m *Model) []Media {
 func (db *DB) on(m *Model, id string) Media {
 	md := db.media[id]
 	if g, ok := db.geometry[geoKey{id, m.HeadPins}]; ok {
-		md.DPI, md.WidthDots, md.PrintableWidthDots, md.OffsetPins, md.EdgeMM = g.DPI, g.WidthDots, g.PrintableWidthDots, g.OffsetPins, g.EdgeMM
+		md.DPI, md.PrintableWidthDots, md.OffsetPins, md.EdgeMM = g.DPI, g.PrintableWidthDots, g.OffsetPins, g.EdgeMM
+		if g.WidthDots > 0 { // else the media's own (the whole width is the same on any head)
+			md.WidthDots = g.WidthDots
+		}
 		if g.PrintableLengthDots > 0 {
 			md.PrintableLengthDots = g.PrintableLengthDots
 		}

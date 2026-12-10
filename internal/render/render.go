@@ -54,9 +54,12 @@ func (e *SizeError) Error() string {
 func (e *SizeError) Unwrap() error { return ErrSize }
 
 type Options struct {
-	WidthDots    int     // cross-feed (printhead) dots
-	LengthDots   int     // feed dots; 0 = keep the page's aspect ratio (continuous media)
-	MediaWidthMM float64 // used by Rotate "auto" and CheckSize
+	WidthDots  int // cross-feed dots of the whole media width: a matching page renders 1:1
+	LengthDots int // feed dots of the whole label; 0 = keep the page's aspect ratio (continuous media)
+	// FitWidthDots/FitLengthDots are the print area: a page that doesn't match the media (only
+	// rendered when CheckSize is off) is scaled to it instead. 0 = WidthDots/LengthDots.
+	FitWidthDots, FitLengthDots int
+	MediaWidthMM                float64 // used by Rotate "auto" and CheckSize
 	// CheckSize refuses pages that don't fit the media: the cross-feed side must be within
 	// ±0.6 mm of MediaWidthMM and, for die-cut (MediaLengthMM > 0), the length within ±1 mm.
 	CheckSize     bool
@@ -326,8 +329,9 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 	if rot == enums.FPDF_PAGE_ROTATION_90_CW || rot == enums.FPDF_PAGE_ROTATION_270_CW {
 		crossMM, feedMM = hMM, wMM
 	}
-	if o.CheckSize && (math.Abs(crossMM-o.MediaWidthMM) > widthToleranceMM ||
-		(o.MediaLengthMM > 0 && math.Abs(feedMM-o.MediaLengthMM) > devicedb.LengthToleranceMM)) {
+	matches := math.Abs(crossMM-o.MediaWidthMM) <= widthToleranceMM &&
+		(o.MediaLengthMM == 0 || math.Abs(feedMM-o.MediaLengthMM) <= devicedb.LengthToleranceMM)
+	if o.CheckSize && !matches {
 		media := fmt.Sprintf("%g mm", o.MediaWidthMM)
 		if o.MediaLengthMM > 0 {
 			media = fmt.Sprintf("%g×%g mm", o.MediaWidthMM, o.MediaLengthMM)
@@ -336,6 +340,12 @@ func layout(wPt, hPt float64, o Options, budget *int, maxPixels int) (rot enums.
 	}
 	// Render straight at the target dot size: resampling afterwards would smear QR modules.
 	w, h = o.WidthDots, o.LengthDots
+	if !matches && o.FitWidthDots > 0 { // scaled anyway: fill the print area, not the unprintable edges
+		w = o.FitWidthDots
+		if o.FitLengthDots > 0 {
+			h = o.FitLengthDots
+		}
+	}
 	if h == 0 {
 		h = int(math.Round(feedMM * float64(w) / crossMM))
 	}

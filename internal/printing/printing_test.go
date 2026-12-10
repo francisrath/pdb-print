@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -828,4 +829,73 @@ func mustModel(t *testing.T, id string) *devicedb.Model {
 		t.Fatalf("no model %s", id)
 	}
 	return m
+}
+
+// QL rolls print 1:1: the page is drawn at the whole roll's dots and the unprintable edges trimmed, the
+// same scale across and along (die-cut labels too); only a page scaled because it doesn't match
+// (allow_scaling) is fitted to the print area.
+func TestRenderOneToOne(t *testing.T) {
+	db := devicedb.Default()
+	ql, _ := db.Model("QL-810W")
+	media := func(id string) *devicedb.Media {
+		for _, md := range db.MediaFor(ql) {
+			if md.ID == id {
+				return &md
+			}
+		}
+		t.Fatalf("no %s", id)
+		return nil
+	}
+	for _, tc := range []struct {
+		name         string
+		media        string
+		wMM, hMM     float64
+		ink          string // content; a frame on the page edge is trimmed
+		scale        bool
+		w, h         int
+		across, ends bool // trim warnings
+	}{
+		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, 696, 354, false, false},
+		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, 696, 354, false, false},
+		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, 306, 544, true, false},
+		{"17x54 die-cut frame", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, 165, 566, true, true},
+		{"17x54 die-cut, content inside", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, 165, 566, false, false},
+		{"12x16 scaled onto 29 mm fills the print area", "dk-22210", 12, 16, "0 g 0.5 w 0.25 0.25 11.5 15.5 re S", true, 306, 408, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := logged(t)
+			p := &config.Printer{ID: "ql", Model: "QL-810W", AllowScaling: tc.scale}
+			pages, warnings, err := s.render(pdfgen.Page(tc.wMM, tc.hMM, tc.ink), p, media(tc.media))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := pages[0].Bounds(); b.Dx() != tc.w || b.Dy() != tc.h {
+				t.Errorf("page %d×%d dots, want %d×%d", b.Dx(), b.Dy(), tc.w, tc.h)
+			}
+			has := func(s string) bool {
+				return slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, s) })
+			}
+			if has("edges") != tc.across || has("ends") != tc.ends {
+				t.Errorf("warnings %q", warnings)
+			}
+		})
+	}
+}
+
+// The generated labels stay inside the print area: no trim warning on any QL roll.
+func TestGeneratedLabelsOnPrintArea(t *testing.T) {
+	db := devicedb.Default()
+	ql, _ := db.Model("QL-810W")
+	for _, md := range db.MediaFor(ql) {
+		for name, src := range map[string]Source{"test card": TestCard("QL-810W", "test"), "part label": PartLabel("1/1")} {
+			pdf, err := src(&md)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, _ := logged(t)
+			if _, warnings, err := s.render(pdf, &config.Printer{ID: "ql", Model: "QL-810W"}, &md); err != nil || len(warnings) > 0 {
+				t.Errorf("%s on %s: %v %q", name, md.ID, err, warnings)
+			}
+		}
+	}
 }
