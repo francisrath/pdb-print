@@ -437,9 +437,10 @@ roll carries an NFC tag that the printer reads, and a roll without one is refuse
 (`MEDIA_MISMATCH: the printer doesn't accept this roll`). In return the printer reports the roll, so
 `media:` is only a fallback: the status names the roll's part number (EU `S0722400` or US `30252` style)
 and pdb-print picks the matching `dymo-…` media, as with the Brother printers. pdb-print takes the
-printer's lock before sending (waiting up to 30 s while another job prints), then waits for the printer to
-go idle again and reports "printed". The printer takes the label length from the roll, and warns when the
-roll is almost empty. `darkness` sets the print density (75 %, 100 % or 130 %).
+printer's lock before sending (waiting up to 30 s while another job prints; a printer that doesn't answer
+the lock request is sent the job blind, without the lock), then waits for the printer to go idle again. It
+reports "printed" only when it saw the job printing, otherwise "sent (unconfirmed)". The printer takes the
+label length from the roll, and warns when the roll is almost empty. `darkness` sets the print density (75 %, 100 % or 130 %).
 
 **Untested:** no DYMO printer was on hand; everything is built from DYMO's documents and checked against
 fakes. Not supported: the SE450 (203 dpi, its own command set), the Duo's D1 tape side, and the

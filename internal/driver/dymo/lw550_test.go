@@ -242,3 +242,33 @@ func TestPrint550Cancelled(t *testing.T) {
 		t.Errorf("err %v, job at %d, wrote % x: want no job and the lock given back", err, f.jobAt, f.written.Bytes())
 	}
 }
+
+// A roll swapped between the status read and the lock is refused, even when the new roll's SKU is unknown;
+// the same unknown roll still prints.
+func TestPrint550Swapped(t *testing.T) {
+	defer func(p, s time.Duration) { pollEvery, startWait = p, s }(pollEvery, startWait)
+	pollEvery, startWait = time.Millisecond, 5*time.Millisecond
+	m := dbModel(t, "LabelWriter-550")
+	md := dbMedia(t, m, "dymo-11354")
+	for name, tc := range map[string]struct {
+		before, now string
+		code        driver.Code
+	}{
+		"to unknown":   {"S0722540", "S0947420", driver.MediaMismatch},
+		"same unknown": {"S0947420", "S0947420", ""},
+		"to known":     {"S0947420", "S0722400", driver.MediaMismatch},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake550{replies: [][]byte{reply(stIdle, 0, 8, tc.now)}, jobAt: -1}
+			st := &driver.Status{Code: driver.OK, Via: "tcp", MediaType: "SKU " + tc.before}
+			_, err := newDriver550(t, m, driver.Options{}).Print(context.Background(), f, &driver.Job{Pages: []*image.Gray{page(10, 10)}, Media: md, Status: st})
+			var de *driver.Error
+			switch {
+			case tc.code == "" && err != nil:
+				t.Fatalf("err %v", err)
+			case tc.code != "" && (!errors.As(err, &de) || de.Code != tc.code || f.jobAt != -1):
+				t.Fatalf("err %v, job at %d: want %s and no job", err, f.jobAt, tc.code)
+			}
+		})
+	}
+}

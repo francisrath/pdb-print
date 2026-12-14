@@ -220,7 +220,7 @@ func (d *lw550) Print(ctx context.Context, t driver.Transport, job *driver.Job) 
 		return nil, err
 	}
 	readback := true
-	if err := d.lock(ctx, t, job.Media); errors.Is(err, driver.ErrNoReadback) {
+	if err := d.lock(ctx, t, job); errors.Is(err, driver.ErrNoReadback) {
 		readback = false
 	} else if err != nil {
 		return nil, err
@@ -240,9 +240,10 @@ func (d *lw550) Print(ctx context.Context, t driver.Transport, job *driver.Job) 
 	return d.wait(ctx, t, res, id)
 }
 
-// lock asks for the lock until the printer grants it (state 0) or lockWait passes. A roll that is no
-// longer the job's media (swapped since the status read) is MEDIA_MISMATCH.
-func (d *lw550) lock(ctx context.Context, t driver.Transport, want *devicedb.Media) error {
+// lock asks for the lock until the printer grants it (state 0) or lockWait passes. A roll swapped since
+// the status read the job was rendered for is MEDIA_MISMATCH: another known roll than the job's media,
+// or another SKU than that status reported.
+func (d *lw550) lock(ctx context.Context, t driver.Transport, job *driver.Job) error {
 	deadline := time.Now().Add(lockWait)
 	for {
 		s, err := ask(t, askLock)
@@ -256,11 +257,9 @@ func (d *lw550) lock(ctx context.Context, t driver.Transport, want *devicedb.Med
 			return &driver.Error{Code: code, Detail: detail}
 		}
 		if s.state == stIdle {
-			if s.sku != "" {
-				if got := d.mediaFor(s.sku); got.ID != "unknown" && got.ID != want.ID {
-					_, _ = t.Write([]byte{esc, 'Q'}) // give the lock back
-					return &driver.Error{Code: driver.MediaMismatch, Detail: fmt.Sprintf("%s is loaded now, the job is for %s", got.ID, want.ID)}
-				}
+			if msg := d.swapped(s.sku, job); msg != "" {
+				_, _ = t.Write([]byte{esc, 'Q'}) // give the lock back
+				return &driver.Error{Code: driver.MediaMismatch, Detail: msg}
 			}
 			return nil
 		}
@@ -273,6 +272,22 @@ func (d *lw550) lock(ctx context.Context, t driver.Transport, want *devicedb.Med
 		case <-time.After(pollEvery):
 		}
 	}
+}
+
+// swapped says how the roll now loaded (its SKU) differs from the one the job is for; "" if it doesn't.
+func (d *lw550) swapped(sku string, job *driver.Job) string {
+	if sku == "" {
+		return ""
+	}
+	if got := d.mediaFor(sku); got.ID != "unknown" && got.ID != job.Media.ID {
+		return fmt.Sprintf("%s is loaded now, the job is for %s", got.ID, job.Media.ID)
+	}
+	if job.Status != nil {
+		if before, ok := strings.CutPrefix(job.Status.MediaType, "SKU "); ok && !strings.EqualFold(before, sku) {
+			return fmt.Sprintf("the roll was swapped (SKU %s, was %s)", sku, before)
+		}
+	}
+	return ""
 }
 
 // wait polls the status until the printer is idle again after printing the job.
