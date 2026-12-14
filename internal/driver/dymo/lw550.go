@@ -27,7 +27,7 @@ import (
 
 const (
 	statusLen = 32
-	jobID     = 1
+	dryRunJob = 1 // the job ID Encode writes; Print numbers each job afresh
 	// ESC A argument: 0 = plain status, 1 = lock request (granted when idle: answer state 0).
 	askStatus, askLock = 0, 1
 	// print states (status byte 0)
@@ -163,7 +163,9 @@ func (d *lw550) Status(_ context.Context, t driver.Transport) (*driver.Status, e
 // Encode writes the job (manual, "Print Job Structure"). Each label is one ESC D block: BPP 1, alignment
 // 2 (bottom), its length in lines and its width in dots (a whole number of bytes from dot 0, covering
 // the media's offset and printable width), then one line after the other, byte 0's MSB at dot 0.
-func (d *lw550) Encode(w io.Writer, job *driver.Job) error {
+func (d *lw550) Encode(w io.Writer, job *driver.Job) error { return d.encode(w, job, dryRunJob) }
+
+func (d *lw550) encode(w io.Writer, job *driver.Job, id uint32) error {
 	if err := validate(d.model, job); err != nil {
 		return err
 	}
@@ -172,7 +174,7 @@ func (d *lw550) Encode(w io.Writer, job *driver.Job) error {
 	u32 := func(v int) []byte { return binary.LittleEndian.AppendUint32(nil, uint32(v)) }
 
 	var b bytes.Buffer
-	b.Write(append([]byte{esc, 's'}, u32(jobID)...))
+	b.Write(binary.LittleEndian.AppendUint32([]byte{esc, 's'}, id))
 	b.Write([]byte{esc, 'i'}) // barcode and graphics mode: part labels are mostly codes
 	if pct, ok := densityPct[d.opts.Darkness]; ok {
 		b.Write([]byte{esc, 'C', pct})
@@ -202,10 +204,14 @@ func (d *lw550) Encode(w io.Writer, job *driver.Job) error {
 
 // Print takes the printer's lock (ESC A 1, answered with state 0 once granted), sends the job and waits
 // for the printer to go back to idle after printing it: confirmed when it was seen printing this job and
-// then idle without a fault. A printer that gives no status is sent the job blind.
+// then idle without a fault. A printer that doesn't answer the lock request (a one-way interface) is sent
+// the job blind. If sending fails halfway, nothing more is sent: the printer drops a half-sent job when
+// the connection closes (TCP) or the device is closed (USB).
 func (d *lw550) Print(ctx context.Context, t driver.Transport, job *driver.Job) (*driver.Result, error) {
+	// a fresh, non-zero job ID (0 means "idle" in the status), so an older job's replies can't confirm this one
+	id := uint32(time.Now().UnixNano()>>10) | 1
 	var b bytes.Buffer
-	if err := d.Encode(&b, job); err != nil {
+	if err := d.encode(&b, job, id); err != nil {
 		return nil, err
 	}
 	res := &driver.Result{Pages: len(job.Pages), Media: job.Media.ID, Bytes: b.Len(),
@@ -213,13 +219,17 @@ func (d *lw550) Print(ctx context.Context, t driver.Transport, job *driver.Job) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	readback := job.Status != nil && job.Status.Via != ""
-	if readback {
-		if err := d.lock(ctx, t); errors.Is(err, driver.ErrNoReadback) {
-			readback = false
-		} else if err != nil {
-			return nil, err
+	readback := true
+	if err := d.lock(ctx, t, job.Media); errors.Is(err, driver.ErrNoReadback) {
+		readback = false
+	} else if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		if readback {
+			_, _ = t.Write([]byte{esc, 'Q'}) // give the lock back
 		}
+		return nil, err
 	}
 	if _, err := t.Write(b.Bytes()); err != nil {
 		return nil, &driver.Error{Code: driver.CommsError, Detail: err.Error()}
@@ -227,11 +237,12 @@ func (d *lw550) Print(ctx context.Context, t driver.Transport, job *driver.Job) 
 	if !readback {
 		return res, nil
 	}
-	return d.wait(ctx, t, res)
+	return d.wait(ctx, t, res, id)
 }
 
-// lock asks for the lock until the printer grants it (state 0) or lockWait passes.
-func (d *lw550) lock(ctx context.Context, t driver.Transport) error {
+// lock asks for the lock until the printer grants it (state 0) or lockWait passes. A roll that is no
+// longer the job's media (swapped since the status read) is MEDIA_MISMATCH.
+func (d *lw550) lock(ctx context.Context, t driver.Transport, want *devicedb.Media) error {
 	deadline := time.Now().Add(lockWait)
 	for {
 		s, err := ask(t, askLock)
@@ -245,6 +256,12 @@ func (d *lw550) lock(ctx context.Context, t driver.Transport) error {
 			return &driver.Error{Code: code, Detail: detail}
 		}
 		if s.state == stIdle {
+			if s.sku != "" {
+				if got := d.mediaFor(s.sku); got.ID != "unknown" && got.ID != want.ID {
+					_, _ = t.Write([]byte{esc, 'Q'}) // give the lock back
+					return &driver.Error{Code: driver.MediaMismatch, Detail: fmt.Sprintf("%s is loaded now, the job is for %s", got.ID, want.ID)}
+				}
+			}
 			return nil
 		}
 		if !time.Now().Before(deadline) {
@@ -259,7 +276,7 @@ func (d *lw550) lock(ctx context.Context, t driver.Transport) error {
 }
 
 // wait polls the status until the printer is idle again after printing the job.
-func (d *lw550) wait(ctx context.Context, t driver.Transport, res *driver.Result) (*driver.Result, error) {
+func (d *lw550) wait(ctx context.Context, t driver.Transport, res *driver.Result, id uint32) (*driver.Result, error) {
 	sent := time.Now()
 	deadline := sent.Add(doneWait + time.Duration(res.Pages)*perLabel)
 	printed := false
@@ -282,7 +299,7 @@ func (d *lw550) wait(ctx context.Context, t driver.Transport, res *driver.Result
 		}
 		switch s.state {
 		case stPrinting, stBusy:
-			printed = printed || s.job == jobID
+			printed = printed || s.job == id
 		case stCancel:
 			return nil, &driver.Error{Code: driver.Unknown, Detail: "job cancelled on the printer"}
 		case stIdle, stUnlocked:

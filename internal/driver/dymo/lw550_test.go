@@ -16,14 +16,19 @@ import (
 )
 
 // fake550 is a LabelWriter 550: each ESC A n written queues the next scripted 32-byte reply (nil =
-// silence); the last reply repeats once the script runs out.
+// silence); the last reply repeats once the script runs out. A reply's job ID thisJob becomes the ID of
+// the job written.
 type fake550 struct {
 	replies [][]byte
 	in      []byte
 	written bytes.Buffer
 	asks    []byte // the ESC A arguments, in order
 	jobAt   int    // asks before the job was written; -1 = no job
+	job     uint32 // the job's ID (ESC s)
+	onAsk   func() // called on each ESC A
 }
+
+const thisJob = 0xffffffff
 
 func (f *fake550) Open(context.Context) error { return nil }
 func (f *fake550) Close() error               { return nil }
@@ -32,14 +37,21 @@ func (f *fake550) Write(p []byte) (int, error) {
 	f.written.Write(p)
 	if len(p) == 3 && p[0] == esc && p[1] == 'A' {
 		f.asks = append(f.asks, p[2])
+		if f.onAsk != nil {
+			f.onAsk()
+		}
 		if len(f.replies) > 0 {
-			f.in = append(f.in, f.replies[0]...)
+			r := bytes.Clone(f.replies[0])
+			if len(r) == statusLen && binary.LittleEndian.Uint32(r[1:]) == thisJob {
+				binary.LittleEndian.PutUint32(r[1:], f.job)
+			}
+			f.in = append(f.in, r...)
 			if len(f.replies) > 1 {
 				f.replies = f.replies[1:]
 			}
 		}
-	} else {
-		f.jobAt = len(f.asks)
+	} else if len(p) > 6 && p[0] == esc && p[1] == 's' {
+		f.jobAt, f.job = len(f.asks), binary.LittleEndian.Uint32(p[2:])
 	}
 	return len(p), nil
 }
@@ -166,7 +178,7 @@ func TestPrint550(t *testing.T) {
 	md := dbMedia(t, m, "dymo-11354")
 	pages := []*image.Gray{page(100, 100, image.Pt(5, 5))}
 	answered := &driver.Status{Code: driver.OK, Via: "usb"}
-	idle, busy, printing := reply(stIdle, 0, 8, "S0722540"), reply(stBusy, 0, 8, "S0722540"), reply(stPrinting, jobID, 8, "S0722540")
+	idle, busy, printing := reply(stIdle, 0, 8, "S0722540"), reply(stBusy, 0, 8, "S0722540"), reply(stPrinting, thisJob, 8, "S0722540")
 	for name, tc := range map[string]struct {
 		status    *driver.Status
 		replies   [][]byte
@@ -175,16 +187,18 @@ func TestPrint550(t *testing.T) {
 		msg       string
 		jobAt     int // ESC A asks before the job
 	}{
-		"blind":            {nil, nil, "", false, "no status", 0},
+		"blind":            {nil, nil, "", false, "no status", 1},
 		"lock silent":      {answered, nil, "", false, "no status", 1},
+		"older job":        {answered, [][]byte{idle, reply(stPrinting, 42, 8, ""), idle}, "", false, "never seen printing", 1},
+		"roll swapped":     {answered, [][]byte{reply(stIdle, 0, 8, "S0722400")}, driver.MediaMismatch, false, "", -1},
 		"printed":          {answered, [][]byte{idle, printing, printing, idle}, "", true, "printed", 1},
 		"waits for lock":   {answered, [][]byte{busy, reply(stUnlocked, 0, 8, ""), idle, printing, idle}, "", true, "printed", 3},
 		"never printing":   {answered, [][]byte{idle}, "", false, "never seen printing", 1},
 		"busy":             {answered, [][]byte{busy}, driver.Busy, false, "", -1},
 		"empty":            {answered, [][]byte{reply(stIdle, 0, 5, "")}, driver.NoMedia, false, "", -1},
 		"counterfeit":      {answered, [][]byte{reply(stIdle, 0, 10, "")}, driver.MediaMismatch, false, "", -1},
-		"jam while print":  {answered, [][]byte{idle, printing, reply(stError, jobID, 9, "")}, driver.PaperJam, false, "", 1},
-		"cancelled":        {answered, [][]byte{idle, printing, reply(stCancel, jobID, 8, "")}, driver.Unknown, false, "", 1},
+		"jam while print":  {answered, [][]byte{idle, printing, reply(stError, thisJob, 9, "")}, driver.PaperJam, false, "", 1},
+		"cancelled":        {answered, [][]byte{idle, printing, reply(stCancel, thisJob, 8, "")}, driver.Unknown, false, "", 1},
 		"still printing":   {answered, [][]byte{idle, printing}, "", false, "still busy", 1},
 		"silent afterward": {answered, [][]byte{idle, nil}, "", false, "still busy", 1},
 	} {
@@ -201,6 +215,9 @@ func TestPrint550(t *testing.T) {
 			if tc.jobAt > 0 && (f.asks[0] != askLock || f.asks[tc.jobAt-1] != askLock) {
 				t.Errorf("asks %v: the lock must come first", f.asks)
 			}
+			if f.jobAt >= 0 && (f.job == 0 || f.job == dryRunJob) {
+				t.Errorf("job ID %d, want a fresh one", f.job)
+			}
 			if tc.code != "" {
 				var de *driver.Error
 				if !errors.As(err, &de) || de.Code != tc.code {
@@ -212,5 +229,16 @@ func TestPrint550(t *testing.T) {
 				t.Errorf("%+v %v", res, err)
 			}
 		})
+	}
+}
+
+func TestPrint550Cancelled(t *testing.T) {
+	m := dbModel(t, "LabelWriter-550")
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &fake550{replies: [][]byte{reply(stIdle, 0, 8, "")}, jobAt: -1}
+	f.onAsk = cancel // the context ends while the lock is granted
+	_, err := newDriver550(t, m, driver.Options{}).Print(ctx, f, &driver.Job{Pages: []*image.Gray{page(10, 10)}, Media: dbMedia(t, m, "dymo-11354")})
+	if !errors.Is(err, context.Canceled) || f.jobAt != -1 || !bytes.HasSuffix(f.written.Bytes(), []byte{esc, 'Q'}) {
+		t.Errorf("err %v, job at %d, wrote % x: want no job and the lock given back", err, f.jobAt, f.written.Bytes())
 	}
 }
