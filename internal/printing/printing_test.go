@@ -890,7 +890,7 @@ func TestRenderOneToOne(t *testing.T) {
 }
 
 // P-touch high resolution renders twice the rows along the tape at the same width (180×360 dpi
-// on the PT-P750W).
+// on the PT-P750W); it is the PT-P750W's default.
 func TestRenderPTouchHighRes(t *testing.T) {
 	db := devicedb.Default()
 	pt, _ := db.Model("PT-P750W")
@@ -909,10 +909,13 @@ func TestRenderPTouchHighRes(t *testing.T) {
 		}
 		return pages[0].Bounds().Dx(), pages[0].Bounds().Dy()
 	}
-	w, h := size("")
+	w, h := size("standard")
 	hw, hh := size(config.ResolutionHigh)
 	if h != 326 || hw != w || hh != 2*h {
 		t.Errorf("standard %d×%d, high %d×%d dots", w, h, hw, hh)
+	}
+	if dw, dh := size(""); dw != hw || dh != hh {
+		t.Errorf("default %d×%d dots, want high", dw, dh)
 	}
 }
 

@@ -346,3 +346,22 @@ func TestSelfUpdateEnvOff(t *testing.T) {
 		}
 	}
 }
+
+// Without a resolution, the 180-dpi P-touch printers print high and everything else standard.
+func TestEffectiveResolution(t *testing.T) {
+	for _, tc := range []struct{ model, res, want string }{
+		{"PT-P750W", "", ResolutionHigh},
+		{"PT-E550W", "", ResolutionHigh},
+		{"PT-P710BT", "", ResolutionHigh},
+		{"PT-P750W", "standard", "standard"},
+		{"PT-P900W", "", "standard"},
+		{"PT-P700", "", "standard"},
+		{"QL-810W", "", "standard"},
+		{"QL-810W", ResolutionSuperfine, ResolutionSuperfine},
+	} {
+		p := Printer{Model: tc.model, Resolution: tc.res}
+		if got := p.EffectiveResolution(); got != tc.want {
+			t.Errorf("%s %q: %s, want %s", tc.model, tc.res, got, tc.want)
+		}
+	}
+}
