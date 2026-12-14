@@ -353,8 +353,10 @@ on 36 mm tape, about 1 mm on narrower tapes). Part-DB places label content over 
 `@page { margin: 0; } .page-inner { top: 5mm; left: 2mm; width: 46mm; height: 26mm; }`. The cutter sits
 ~25 mm past the print head, so by default the last label waits in the printer and comes out, cut, with the
 next print (or press the cut button); a batch on laminated tape comes out as one half-cut strip.
-`cut: per_label` feeds and cuts at once instead, at the cost of a blank leader per job. See
-`config.example.yaml`.
+`cut: per_label` feeds and cuts at once instead, at the cost of a blank leader per job.
+`resolution: high` prints at twice the dpi along the tape for sharper text and barcodes: 180×360 dpi on the
+PT-E550W, PT-P750W and PT-P710BT, 360×720 dpi on the PT-P900, PT-P900W and PT-P950NW (laminated tape only).
+It prints slower, so it is off by default. See `config.example.yaml`.
 
 ### Zebra (ZPL)
 

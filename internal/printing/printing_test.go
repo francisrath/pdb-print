@@ -889,6 +889,33 @@ func TestRenderOneToOne(t *testing.T) {
 	}
 }
 
+// P-touch high resolution renders twice the rows along the tape at the same width (180×360 dpi
+// on the PT-P750W).
+func TestRenderPTouchHighRes(t *testing.T) {
+	db := devicedb.Default()
+	pt, _ := db.Model("PT-P750W")
+	var md devicedb.Media
+	for _, m := range db.MediaFor(pt) {
+		if m.ID == "tze-24" {
+			md = m
+		}
+	}
+	size := func(res string) (int, int) {
+		s, _ := logged(t)
+		p := &config.Printer{ID: "pt", Model: "PT-P750W", Resolution: res}
+		pages, warnings, err := s.render(pdfgen.Page(24, 46, "0 g 8 5 8 10 re f"), p, &md)
+		if err != nil || len(warnings) > 0 {
+			t.Fatalf("%s: %v %q", res, err, warnings)
+		}
+		return pages[0].Bounds().Dx(), pages[0].Bounds().Dy()
+	}
+	w, h := size("")
+	hw, hh := size(config.ResolutionHigh)
+	if h != 326 || hw != w || hh != 2*h {
+		t.Errorf("standard %d×%d, high %d×%d dots", w, h, hw, hh)
+	}
+}
+
 // The generated labels stay inside the print area: no trim warning on any QL roll.
 func TestGeneratedLabelsOnPrintArea(t *testing.T) {
 	db := devicedb.Default()

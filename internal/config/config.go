@@ -100,7 +100,25 @@ type Route struct {
 
 const KeyringService = "pdb-print"
 
-const ResolutionSuperfine = "superfine"
+// Resolutions besides standard; both print twice the dots along the feed, under Brother's name for
+// each family.
+const (
+	ResolutionSuperfine = "superfine" // Brother QL: 300×600 dpi
+	ResolutionHigh      = "high"      // Brother P-touch: 180×360 or 360×720 dpi
+)
+
+// ResolutionSupported reports whether model m prints at resolution r ("" and standard always).
+func ResolutionSupported(m *devicedb.Model, r string) bool {
+	switch r {
+	case "", "standard":
+		return true
+	case ResolutionSuperfine:
+		return m.QuirkBool("superfine")
+	case ResolutionHigh:
+		return m.QuirkBool("high_res")
+	}
+	return false
+}
 
 type Printer struct {
 	ID        string    `yaml:"id"`
@@ -115,7 +133,7 @@ type Printer struct {
 	Rotate       string   `yaml:"rotate"` // auto (default) | 0 | 90 | 180 | 270
 	Cut          string   `yaml:"cut"`    // per_label | last (QL) | none | chain, half (PT); see config.example.yaml
 	Threshold    uint8    `yaml:"threshold"`
-	Resolution   string   `yaml:"resolution,omitempty"` // standard (default) | superfine on supported models
+	Resolution   string   `yaml:"resolution,omitempty"` // standard (default) | superfine (QL) | high (P-touch) on supported models
 	// SNMP (UDP 161) reports the loaded roll and errors; network QLs give no status on 9100.
 	SNMPCommunity string `yaml:"snmp_community,omitempty"` // default "public"
 	NoSNMP        bool   `yaml:"no_snmp,omitempty"`
@@ -415,13 +433,12 @@ func (p *Printer) validate() error {
 		return fmt.Errorf("%s connects over %s, not transport kind %q", m.ID, strings.Join(m.Transports, " or "), p.Transport.Kind)
 	}
 	switch p.Resolution {
-	case "", "standard":
-	case ResolutionSuperfine:
-		if !m.QuirkBool("superfine") {
-			return fmt.Errorf("%s does not support superfine resolution", m.ID)
+	case "", "standard", ResolutionSuperfine, ResolutionHigh:
+		if !ResolutionSupported(m, p.Resolution) {
+			return fmt.Errorf("%s does not support %s resolution", m.ID, p.Resolution)
 		}
 	default:
-		return fmt.Errorf("resolution %q must be standard or superfine", p.Resolution)
+		return fmt.Errorf("resolution %q must be standard, superfine (Brother QL) or high (Brother P-touch)", p.Resolution)
 	}
 	for _, id := range append([]string{p.FallbackMedia()}, p.MediaAllowed...) {
 		if id != "" && !slices.Contains(m.Media, id) {

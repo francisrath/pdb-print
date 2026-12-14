@@ -104,6 +104,9 @@ printers:
   #                             # the last label waits in the printer until the next print or the
   #                             # cut button, so no blank leader is wasted. per_label: feed and cut
   #                             # at once (wastes ~25 mm per job); none: no cuts
+  # The newer P-touch printers (PT-E550W, PT-P750W, PT-P900 series …) take the same settings, and
+  #   resolution: high          # PT-E550W/P750W/P710BT: 360 dpi along the tape (180×360); PT-P900/P900W/P950NW:
+  #                             # 360×720 on laminated tape. Sharper, but slower (default standard)
   # DYMO LabelWriter 400/450/4XL (and 330) over USB (Linux usblp, group `lp`; Windows; macOS). Untested on hardware.
   # These DYMOs don't report the loaded labels: set media to the roll's part number (`pdb-print media`).
   # - id: dymo

@@ -256,6 +256,9 @@ func TestValidateModelTransport(t *testing.T) {
 		"allow-list":           "printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, media: dk-22210, media_allowed: [dk-22210, dk-22214, dk-11204]}]",
 		"feed_mm":              "printers: [{id: a, model: RG-MTP80B, transport: {kind: bt, address: \"AA:BB:CC:DD:EE:FF\"}, feed_mm: 20}]",
 		"offset_mm":            "printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, offset_mm: {x: -1.5, y: 10}}]",
+		"superfine":            "printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, resolution: superfine}]",
+		"high resolution":      "printers: [{id: a, model: PT-P750W, transport: {kind: tcp, host: x}, resolution: high}]",
+		"standard":             "printers: [{id: a, model: PT-P910BT, transport: {kind: usb, device: /dev/usb/lp0}, resolution: standard}]",
 	} {
 		if _, err := Load(write(y), true); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -289,6 +292,10 @@ func TestValidateModelTransport(t *testing.T) {
 		"printers: [{id: a, model: QL-810W, transport: {kind: serial, device: /dev/ttyS0}}]":                               {"QL-810W", "serial"},
 		"printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, media_allowed: [dk-22210, tze-24]}]":          {"tze-24", "QL-810W"},
 		"printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, media: dk-22205, media_allowed: [dk-22210]}]": {"dk-22205", "media_allowed"},
+		"printers: [{id: a, model: QL-810W, transport: {kind: tcp, host: x}, resolution: high}]":                           {"QL-810W", "high"},
+		"printers: [{id: a, model: PT-P750W, transport: {kind: tcp, host: x}, resolution: superfine}]":                     {"PT-P750W", "superfine"},
+		"printers: [{id: a, model: PT-P910BT, transport: {kind: usb, device: /dev/usb/lp0}, resolution: high}]":            {"PT-P910BT", "high"},
+		"printers: [{id: a, model: PT-P750W, transport: {kind: tcp, host: x}, resolution: ultra}]":                         {"resolution", "ultra"},
 	} {
 		_, err := Load(write(y), true)
 		if err == nil {
