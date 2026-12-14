@@ -50,7 +50,7 @@ real hardware, and which are implemented from the documentation only, is in [doc
 | Zebra (ZPL) | Network, USB, Bluetooth Classic, Serial | GK, GX, GC, ZD, ZP, ZT and ZQ series, LP2844-Z | ✅ GK420d (community) |
 | Zebra (EPL2) | USB, Network, Serial | LP/TLP 2824, 2844, 3842, 2722/2742 … | 🟡 not yet |
 | TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | 🟡 not yet |
-| DYMO LabelWriter | USB, Serial (330) | 330, 400, 450 series, 4XL | 🟡 not yet |
+| DYMO LabelWriter | USB, Network (550 Turbo, 5XL), Serial (330) | 330, 400, 450, 550 series, 4XL, 5XL | 🟡 not yet |
 | Bluetooth "cat printers" | Bluetooth LE | GB01–03, GT01, YT01, MX05–MX10 | ✅ MX10 |
 | Niimbot, Phomemo | Bluetooth LE, USB serial (B21S) | Niimbot B1, B21, D11, D110 …; Phomemo M02, M110, M200, D30 … | ✅ B21S |
 | ESC/POS receipt printers | Bluetooth Classic, USB | REGO RG-MTP80B, generic 58/80 mm | ✅ RG-MTP80B |
@@ -319,7 +319,7 @@ scaled to the head's width.
 
 ### The loaded roll decides the media
 
-For printers that report their roll (Brother QL and P-touch), swap a 29 mm roll for 12 mm and the next
+For printers that report their roll (Brother QL and P-touch, DYMO LabelWriter 550), swap a 29 mm roll for 12 mm and the next
 12 mm label prints, with no config change or restart. Each job's label size is checked against the roll:
 continuous tape needs one side of the label to match the tape width (±0.6 mm, any length), die-cut labels
 both sides (width ±0.6 mm, length ±1 mm), turned if needed. A label that doesn't fit is refused, and
@@ -415,24 +415,35 @@ media (`BLINE`) isn't supported yet.
 
 ### DYMO LabelWriter (USB)
 
-`model:` a DYMO LabelWriter 330/400/450 series or 4XL (`LabelWriter-450`, `LabelWriter-4XL` …; every model in
+`model:` a DYMO LabelWriter 330/400/450/550 series, 4XL or 5XL (`LabelWriter-450`, `LabelWriter-4XL` …; every model in
 [docs/printers.md](docs/printers.md)). They are USB printer-class devices, so they print
 over USB like the Brother printers: Linux's `usblp` (group `lp`), Windows or macOS. The driver speaks DYMO's published raster
-protocol (LabelWriter 400/450 Series Technical Reference): one raster line per dot row at 300 dpi, `ESC L`
+protocol (LabelWriter 400/450 Series Technical Reference; the 550 series below): one raster line per dot row at 300 dpi, `ESC L`
 set to the label length so the printer finds the next label, a short feed between labels and a feed to the
-tear bar after the last. DYMOs don't report which labels are loaded, so set `media:` to the roll's DYMO
+tear bar after the last. DYMOs before the 550 don't report which labels are loaded, so set `media:` to the roll's DYMO
 number (`dymo-99012`, `dymo-11354`, `dymo-30252`, `dymo-30256`, `dymo-1744907` on the 4XL …;
 `pdb-print media` lists them). When the printer answers the status byte (`ESC A`), it is read before and
 after a job to catch an empty roll or a jam; a printer that gives no status is sent the job blind, with no
-fault reported. DYMOs never report a finished label, so jobs end as "sent (unconfirmed)" either way. `darkness:
+fault reported. These DYMOs never report a finished label, so jobs end as "sent (unconfirmed)" either way. `darkness:
 light | normal | dark` sets the print density (not on the 330). No cutter: `cut` must be empty or `none`.
 The LabelWriter Duo shows up as two USB printers (labels and tape) with one USB id: use
 `device: /dev/usb/lpN` for the label side instead of `usb_id`. The Twin Turbo prints on the roll the
 printer picks.
 
+**LabelWriter 550 series** (`LabelWriter-550`, `LabelWriter-550-Turbo`, `LabelWriter-5XL`): another protocol,
+from DYMO's LabelWriter 550 Series Technical Reference. The 550 Turbo and 5XL also print over Ethernet
+(`transport: {kind: tcp, host: 192.168.1.61}`, port 9100). These printers only print genuine DYMO rolls: each
+roll carries an NFC tag that the printer reads, and a roll without one is refused
+(`MEDIA_MISMATCH: the printer doesn't accept this roll`). In return the printer reports the roll, so
+`media:` is only a fallback: the status names the roll's part number (EU `S0722400` or US `30252` style)
+and pdb-print picks the matching `dymo-…` media, as with the Brother printers. pdb-print takes the
+printer's lock before sending (waiting up to 30 s while another job prints; a printer that doesn't answer
+the lock request is sent the job blind, without the lock), then waits for the printer to go idle again. It
+reports "printed" only when it saw the job printing, otherwise "sent (unconfirmed)". The printer takes the
+label length from the roll, and warns when the roll is almost empty. `darkness` sets the print density (75 %, 100 % or 130 %).
+
 **Untested:** no DYMO printer was on hand; everything is built from DYMO's documents and checked against
-fakes. Not supported: the LabelWriter 5xx series (550, 550 Turbo, 5XL: chip-locked labels and another
-protocol), the SE450 (203 dpi, its own command set), the Duo's D1 tape side, and the
+fakes. Not supported: the SE450 (203 dpi, its own command set), the Duo's D1 tape side, and the
 serial-only LabelWriter 300/310/320 (no technical reference found). The 330s also print over their serial port
 (see [Serial printers](#serial-printers-kind-serial); line settings unverified, DYMO lists 115200 8N1).
 

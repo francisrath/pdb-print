@@ -136,7 +136,8 @@ func TestEncodeBytes(t *testing.T) {
 
 // Golden stream for a real model and label; a change here moves every label printed.
 func TestEncodeGolden(t *testing.T) {
-	for _, tc := range []struct{ model, media string }{{"LabelWriter-450", "dymo-99012"}, {"LabelWriter-4XL", "dymo-1744907"}, {"LabelWriter-330", "dymo-11354"}} {
+	for _, tc := range []struct{ model, media string }{{"LabelWriter-450", "dymo-99012"}, {"LabelWriter-4XL", "dymo-1744907"}, {"LabelWriter-330", "dymo-11354"},
+		{"LabelWriter-550", "dymo-11355"}} {
 		t.Run(tc.model, func(t *testing.T) {
 			m := dbModel(t, tc.model)
 			md := dbMedia(t, m, tc.media)
@@ -151,7 +152,11 @@ func TestEncodeGolden(t *testing.T) {
 				}
 			}
 			var b bytes.Buffer
-			if err := newDriver(t, m, driver.Options{}).Encode(&b, &driver.Job{Pages: []*image.Gray{page(w, h, dots...), page(w, h)}, Media: md}); err != nil {
+			d, err := driver.New(m, driver.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Encode(&b, &driver.Job{Pages: []*image.Gray{page(w, h, dots...), page(w, h)}, Media: md}); err != nil {
 				t.Fatal(err)
 			}
 			golden := filepath.Join("testdata", strings.ToLower(tc.model)+"_"+tc.media+".bin")
