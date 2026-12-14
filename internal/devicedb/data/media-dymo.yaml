@@ -2,16 +2,18 @@
 # nominal sizes (metric 99xxx/11xxx/S09xxxxx in mm, US 30xxx/17xxxxx in inches); dots at the head's true
 # 300 dpi, round(mm × 300 / 25.4). Labels sit against the left edge of the paper path (LabelWriter User
 # Guide), so offset_pins is 0. Wider than the 450-class head (672 dots, 56.9 mm): printed 672 wide.
+# sku: the EU S07… part number of the same roll, which a LabelWriter 550 may report from the roll's NFC
+# tag (free-dmo's notes name S0722400, S0722430 and S0722550; the rest follow DYMO's EU numbering).
 # Untested on hardware: see ~/Notes/claude/partdb-agent-dymo-design.md.
 media:
   # metric
-  - {id: dymo-99010, name: DYMO 99010 address 28×89 mm, kind: die_cut, width_mm: 28, length_mm: 89, printable_width_dots: 331, printable_length_dots: 1051, dpi: 300}
-  - {id: dymo-99012, name: DYMO 99012 large address 36×89 mm, kind: die_cut, width_mm: 36, length_mm: 89, printable_width_dots: 425, printable_length_dots: 1051, dpi: 300}
-  - {id: dymo-99014, name: DYMO 99014 shipping 54×101 mm, kind: die_cut, width_mm: 54, length_mm: 101, printable_width_dots: 638, printable_length_dots: 1193, dpi: 300}
-  - {id: dymo-11352, name: DYMO 11352 return address 25×54 mm, kind: die_cut, width_mm: 25, length_mm: 54, printable_width_dots: 295, printable_length_dots: 638, dpi: 300}
-  - {id: dymo-11354, name: DYMO 11354 multi-purpose 57×32 mm, kind: die_cut, width_mm: 57, length_mm: 32, printable_width_dots: 672, printable_length_dots: 378, dpi: 300}
-  - {id: dymo-11355, name: DYMO 11355 multi-purpose 19×51 mm, kind: die_cut, width_mm: 19, length_mm: 51, printable_width_dots: 224, printable_length_dots: 602, dpi: 300}
-  - {id: dymo-11356, name: DYMO 11356 name badge 41×89 mm, kind: die_cut, width_mm: 41, length_mm: 89, printable_width_dots: 484, printable_length_dots: 1051, dpi: 300}
+  - {id: dymo-99010, name: DYMO 99010 address 28×89 mm, kind: die_cut, width_mm: 28, length_mm: 89, printable_width_dots: 331, printable_length_dots: 1051, dpi: 300, sku: S0722370}
+  - {id: dymo-99012, name: DYMO 99012 large address 36×89 mm, kind: die_cut, width_mm: 36, length_mm: 89, printable_width_dots: 425, printable_length_dots: 1051, dpi: 300, sku: S0722400}
+  - {id: dymo-99014, name: DYMO 99014 shipping 54×101 mm, kind: die_cut, width_mm: 54, length_mm: 101, printable_width_dots: 638, printable_length_dots: 1193, dpi: 300, sku: S0722430}
+  - {id: dymo-11352, name: DYMO 11352 return address 25×54 mm, kind: die_cut, width_mm: 25, length_mm: 54, printable_width_dots: 295, printable_length_dots: 638, dpi: 300, sku: S0722520}
+  - {id: dymo-11354, name: DYMO 11354 multi-purpose 57×32 mm, kind: die_cut, width_mm: 57, length_mm: 32, printable_width_dots: 672, printable_length_dots: 378, dpi: 300, sku: S0722540}
+  - {id: dymo-11355, name: DYMO 11355 multi-purpose 19×51 mm, kind: die_cut, width_mm: 19, length_mm: 51, printable_width_dots: 224, printable_length_dots: 602, dpi: 300, sku: S0722550}
+  - {id: dymo-11356, name: DYMO 11356 name badge 41×89 mm, kind: die_cut, width_mm: 41, length_mm: 89, printable_width_dots: 484, printable_length_dots: 1051, dpi: 300, sku: S0722560}
   # US (inches)
   - {id: dymo-30252, name: DYMO 30252 address 1⅛×3½", kind: die_cut, width_mm: 28.6, length_mm: 88.9, printable_width_dots: 338, printable_length_dots: 1050, dpi: 300}
   - {id: dymo-30321, name: DYMO 30321 large address 1.4×3½", kind: die_cut, width_mm: 35.6, length_mm: 88.9, printable_width_dots: 420, printable_length_dots: 1050, dpi: 300}

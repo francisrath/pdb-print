@@ -55,6 +55,9 @@ type Media struct {
 	// AnySize media (receipt paper) have no label size to match: a page that fits across the print
 	// area prints at true size, centred, its long side across when that fits.
 	AnySize bool `yaml:"any_size"`
+	// SKU is another part number a printer may report for this roll (DYMO 550: the NFC tag's SKU, e.g.
+	// S0722400, the EU number of a 99012 roll); the number in a dymo-<number> id matches without it.
+	SKU string `yaml:"sku"`
 }
 
 // PrintableWidthMM is the width of the print area across the media, at the dots per mm the

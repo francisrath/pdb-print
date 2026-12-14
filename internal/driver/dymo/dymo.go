@@ -1,8 +1,9 @@
-// Package dymo drives DYMO LabelWriter 300/400/450-series printers (and the 4XL) over their raster
-// protocol, clean-room from DYMO's public "LabelWriter 400 Series" and "LabelWriter 450 Series Printers
+// Package dymo drives DYMO LabelWriter printers over their raster protocols, clean-room from DYMO's
+// public "LabelWriter 400 Series", "LabelWriter 450 Series" and "LabelWriter 550 Series Printers
 // Technical Reference Manual"s. Dialects:
 //   - "lw400": 400/450 series and 4XL (ESC h text mode, ESC c/e/g density, ETB compressed lines)
 //   - "lw300": 330 / 330 Turbo (plain SYN raster lines only; assumed, no tech ref found)
+//   - "lw550": 550, 550 Turbo, 5XL (print jobs with a lock, 32-byte status with the roll's SKU; lw550.go)
 //
 // Untested on hardware: no DYMO printer was on hand.
 package dymo
@@ -38,15 +39,16 @@ type dymo struct {
 
 // New builds the driver for a DYMO model.
 func New(m *devicedb.Model, o driver.Options) (driver.Driver, error) {
-	switch m.Dialect {
-	case "lw400", "lw300":
-	default:
-		return nil, &driver.Error{Code: driver.Unsupported, Detail: fmt.Sprintf("%s: unknown DYMO dialect %q", m.ID, m.Dialect)}
-	}
 	if m.HeadPins <= 0 || m.HeadPins%8 != 0 {
 		return nil, &driver.Error{Code: driver.Unsupported, Detail: fmt.Sprintf("%s: head_pins must be a positive multiple of 8", m.ID)}
 	}
-	return &dymo{model: m, opts: o}, nil
+	switch m.Dialect {
+	case "lw400", "lw300":
+		return &dymo{model: m, opts: o}, nil
+	case "lw550":
+		return &lw550{model: m, opts: o}, nil
+	}
+	return nil, &driver.Error{Code: driver.Unsupported, Detail: fmt.Sprintf("%s: unknown DYMO dialect %q", m.ID, m.Dialect)}
 }
 
 var statusRequest = []byte{esc, 'A'}
@@ -100,26 +102,32 @@ func parseStatus(b byte) *driver.Status {
 	return s
 }
 
-// width is the dots a page may use: the media's printable width, never more than the head.
-func (d *dymo) width(m *devicedb.Media) int {
-	return min(m.OffsetPins+m.PrintableWidthDots, d.model.HeadPins) - m.OffsetPins
+// printWidth is the dots a page may use: the media's printable width, never more than the head.
+func printWidth(model *devicedb.Model, m *devicedb.Media) int {
+	return min(m.OffsetPins+m.PrintableWidthDots, model.HeadPins) - m.OffsetPins
 }
 
-func (d *dymo) validate(job *driver.Job) error {
+// bytesPerLine covers the media's offset and print width from dot 0.
+func bytesPerLine(model *devicedb.Model, m *devicedb.Media) int {
+	return (m.OffsetPins + printWidth(model, m) + 7) / 8
+}
+
+// validate checks the job against the model (every dialect): no cutter, pages within the media.
+func validate(model *devicedb.Model, job *driver.Job) error {
 	if len(job.Pages) == 0 {
 		return errors.New("no pages")
 	}
 	switch job.Cut {
 	case "", "none":
 	default:
-		return &driver.Error{Code: driver.Unsupported, Detail: fmt.Sprintf("%s has no cutter (tear bar): cut %q", d.model.ID, job.Cut)}
+		return &driver.Error{Code: driver.Unsupported, Detail: fmt.Sprintf("%s has no cutter (tear bar): cut %q", model.ID, job.Cut)}
 	}
 	m := job.Media
 	for i, p := range job.Pages {
 		w, h := p.Bounds().Dx(), p.Bounds().Dy()
-		if w > d.width(m) {
+		if w > printWidth(model, m) {
 			return &driver.Error{Code: driver.MediaMismatch,
-				Detail: fmt.Sprintf("page %d is %d dots wide, %s on %s prints %d", i+1, w, m.ID, d.model.ID, d.width(m))}
+				Detail: fmt.Sprintf("page %d is %d dots wide, %s on %s prints %d", i+1, w, m.ID, model.ID, printWidth(model, m))}
 		}
 		if h == 0 || (m.Kind == devicedb.DieCut && h > m.PrintableLengthDots) {
 			return &driver.Error{Code: driver.MediaMismatch,
@@ -133,11 +141,11 @@ func (d *dymo) validate(job *driver.Job) error {
 // each label, ESC G between labels and ESC E (feed to the tear bar) after the last.
 // ESC @ (reset) is never sent: it drops data still buffered, i.e. a previous job still printing.
 func (d *dymo) Encode(w io.Writer, job *driver.Job) error {
-	if err := d.validate(job); err != nil {
+	if err := validate(d.model, job); err != nil {
 		return err
 	}
 	m := job.Media
-	bpl := (m.OffsetPins + d.width(m) + 7) / 8
+	bpl := bytesPerLine(d.model, m)
 	lw400 := d.model.Dialect == "lw400"
 
 	var b bytes.Buffer
