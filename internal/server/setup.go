@@ -387,7 +387,7 @@ func (s *Server) discover(ctx context.Context, ip string) (cs []discovery.Candid
 	usb, _ = discovery.LinkSerial(db, usb, usbports.SerialPorts())
 	lan, err := discovery.Network(ctx, db, discovery.Options{Timeout: 15 * time.Second})
 	<-btDone
-	return append(append(usb, lan...), bt...), note, err
+	return append(append(usb, lan...), discovery.PreferWired(usb, bt)...), note, err
 }
 
 func (s *Server) setupPrinterPost(w http.ResponseWriter, r *http.Request) {

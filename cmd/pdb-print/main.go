@@ -947,7 +947,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 		found = append(found, cs...)
 	}
 	<-bleDone
-	found = append(found, bleFound...)
+	found = append(found, discovery.PreferWired(found, bleFound)...)
 	if len(found) == 0 {
 		fmt.Fprintln(w, "no printers found")
 	} else {

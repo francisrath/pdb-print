@@ -96,6 +96,18 @@ func USB(db *devicedb.DB, sysfs string) ([]Candidate, error) {
 	return out, nil
 }
 
+// PreferWired drops from radio (Bluetooth candidates) a printer that wired (USB and serial candidates)
+// also lists: one whose advertised name is that USB device's serial number. A Niimbot B21S keeps
+// advertising while on USB, under its serial number; USB needs no search, so that entry is kept.
+func PreferWired(wired, radio []Candidate) []Candidate {
+	return slices.DeleteFunc(radio, func(r Candidate) bool {
+		name := cmp.Or(r.BLEName, r.BTName)
+		return name != "" && slices.ContainsFunc(wired, func(w Candidate) bool {
+			return (w.Kind == "usb" || w.Kind == "serial") && w.Serial != "" && strings.EqualFold(w.Serial, name)
+		})
+	})
+}
+
 // OtherPorts drops from ports (serial.Ports()) the ones a printer in found is on: a serial candidate's
 // device, and on macOS the port it makes for a paired Bluetooth Classic printer, /dev/cu.<name> with
 // spaces as dashes, so the bt entry isn't listed again as an unknown port. An unknown

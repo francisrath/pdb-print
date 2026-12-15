@@ -621,3 +621,25 @@ func TestOtherPorts(t *testing.T) {
 		t.Errorf("OtherPorts = %q, want %q", got, want)
 	}
 }
+
+func TestPreferWired(t *testing.T) {
+	wired := []Candidate{
+		{Kind: "serial", Device: "COM3", USBID: "3513:0002", Serial: "B21S-G308080818"},
+		{Kind: "usb", Device: "/dev/usb/lp0", USBID: "04f9:209c", Serial: "000G5G313834"},
+	}
+	radio := []Candidate{
+		{Kind: "ble", Address: "C3:03:08:08:08:18", BLEName: "B21S-G308080818"},
+		{Kind: "ble", Address: "C3:03:08:08:08:19", BLEName: "B21S-G308080819"},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1B", BTName: "RG-MTP80B"},
+		{Kind: "ble", Address: "AA:BB:CC:DD:EE:01"},
+	}
+	got := PreferWired(wired, radio)
+	var addrs []string
+	for _, c := range got {
+		addrs = append(addrs, c.Address)
+	}
+	want := []string{"C3:03:08:08:08:19", "00:02:5B:00:D2:1B", "AA:BB:CC:DD:EE:01"}
+	if !slices.Equal(addrs, want) {
+		t.Errorf("PreferWired kept %q, want %q", addrs, want)
+	}
+}
