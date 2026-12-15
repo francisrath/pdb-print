@@ -7,10 +7,15 @@ import (
 	"time"
 )
 
+// OpenScan is how long opening a connection looks for the printer before giving up; the scan ends as soon
+// as the printer is found (by address), or Settle after it (by name). Some printers advertise rarely: a Mac
+// missed a Niimbot B21S in about one 8 s scan in three, now and then several times in a row.
+const OpenScan = 30 * time.Second
+
 // NotFound adds what to check to a scan that missed the printer. A printer still connected (perhaps
-// from the last job) doesn't advertise.
+// from the last job, or to a phone app) doesn't advertise.
 func NotFound(err error, within time.Duration) error {
-	return fmt.Errorf("%w within %v (is it on and not connected to a phone? If it is still connected from the last job, switch it off and on)", err, within)
+	return fmt.Errorf("%w within %v (is it on and not connected to a phone or another computer? If it is still connected from the last job, switch it off and on)", err, within)
 }
 
 // How long the macOS helper's Close waits for notifications to be switched off and for the disconnect

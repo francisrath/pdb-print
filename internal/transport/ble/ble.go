@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	openScan       = 10 * time.Second // BlueZ forgets unpaired LE devices, so every Open scans first
 	connectTimeout = 10 * time.Second // Linux Connect ignores ConnectionParams.ConnectionTimeout
 	readTimeout    = 2 * time.Second
 	minMTU         = 23              // the ATT default; Windows reports it until the MTU exchange is done
@@ -144,7 +143,8 @@ func (t *Transport) Open(ctx context.Context) error {
 	if _, err := blecore.Pick(nil, t.Name, t.Address); !errors.Is(err, blecore.ErrNotFound) {
 		return err // neither name nor address set
 	}
-	found, err := scan(ctx, openScan, &blecore.Target{Name: t.Name, Address: t.Address})
+	// BlueZ forgets unpaired LE devices, so every Open scans first
+	found, err := scan(ctx, blecore.OpenScan, &blecore.Target{Name: t.Name, Address: t.Address})
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func (t *Transport) Open(ctx context.Context) error {
 	ad, err := blecore.Pick(found, t.Name, t.Address)
 	if err != nil {
 		if errors.Is(err, blecore.ErrNotFound) {
-			return blecore.NotFound(err, openScan)
+			return blecore.NotFound(err, blecore.OpenScan)
 		}
 		return err
 	}

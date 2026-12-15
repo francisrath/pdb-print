@@ -39,7 +39,6 @@ import (
 const fatalMark = "error: "
 
 const (
-	openScan       = 10 * time.Second
 	connectTimeout = 10 * time.Second
 )
 
@@ -168,7 +167,7 @@ func open(req blebridge.OpenRequest, out *blebridge.Frames) (*conn, error) {
 	if req.Name == "" && req.Address == "" {
 		return nil, errors.New("set the printer's address or name")
 	}
-	found, err := scan(context.Background(), openScan, &blecore.Target{Name: req.Name, Address: req.Address})
+	found, err := scan(context.Background(), blecore.OpenScan, &blecore.Target{Name: req.Name, Address: req.Address})
 	if err != nil {
 		return nil, err
 	}
@@ -178,10 +177,10 @@ func open(req blebridge.OpenRequest, out *blebridge.Frames) (*conn, error) {
 		// A printer still connected (macOS may hold the link a while after the last job) doesn't
 		// advertise, but Connect finds a peripheral the system knows by its UUID.
 		log.Printf("%s not seen in the scan, connecting by its address", req.Address)
-		missed, ad, err = blecore.NotFound(err, openScan), blecore.Advert{Address: req.Address}, nil
+		missed, ad, err = blecore.NotFound(err, blecore.OpenScan), blecore.Advert{Address: req.Address}, nil
 	}
 	if errors.Is(err, blecore.ErrNotFound) {
-		return nil, blecore.NotFound(err, openScan)
+		return nil, blecore.NotFound(err, blecore.OpenScan)
 	}
 	if err != nil {
 		return nil, err
