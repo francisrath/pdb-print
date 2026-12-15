@@ -1,6 +1,7 @@
 package devicedb_test
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -42,7 +43,7 @@ func TestParityWithTables(t *testing.T) {
 	} {
 		got, ok := db.Media(want.ID)
 		got.EdgeMM = 0 // new field, checked below
-		if !ok || got != want {
+		if !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", want.ID, got, want)
 		}
 	}
@@ -440,5 +441,29 @@ func TestMediaGap(t *testing.T) {
 	db := devicedb.Default()
 	if m, ok := db.Media("label-40x30"); !ok || m.Gap() != 2 {
 		t.Errorf("label-40x30: %+v, %v", m, ok)
+	}
+}
+
+// A code a printer reports names one roll: no two media a model takes share one.
+func TestMediaCodesUnique(t *testing.T) {
+	db := devicedb.Default()
+	for _, id := range db.ModelIDs() {
+		m, _ := db.Model(id)
+		seen := map[string]string{}
+		for _, md := range db.MediaFor(m) {
+			for _, c := range md.Codes {
+				k := strings.ToUpper(c)
+				if other, ok := seen[k]; ok {
+					t.Errorf("%s: code %s on %s and %s", id, c, other, md.ID)
+				}
+				seen[k] = md.ID
+			}
+		}
+	}
+	b21s, _ := db.Model("B21S")
+	for code, want := range map[string]string{"03112116": "niimbot-50x50", "03032202": "niimbot-50x50", "s0722400": ""} {
+		if md, ok := db.MediaByCode(b21s, code); md.ID != want || ok != (want != "") {
+			t.Errorf("B21S %s: %q %v, want %q", code, md.ID, ok, want)
+		}
 	}
 }

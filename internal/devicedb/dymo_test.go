@@ -57,7 +57,7 @@ func TestDymoModels(t *testing.T) {
 		}
 	}
 	// the EU S07… numbers a 550 may report from the roll's NFC tag (free-dmo's notes: S0722400 is 36×89 mm)
-	if md, _ := db.Media("dymo-99012"); md.SKU != "S0722400" || md.WidthMM != 36 || md.LengthMM != 89 {
+	if md, _ := db.Media("dymo-99012"); !slices.Equal(md.Codes, []string{"S0722400"}) || md.WidthMM != 36 || md.LengthMM != 89 {
 		t.Errorf("dymo-99012: %+v", md)
 	}
 	if m, _ := db.Model("LabelWriter-450"); len(db.MediaFor(m)) == 0 || slices.Contains(m.Media, "dymo-1744907") {

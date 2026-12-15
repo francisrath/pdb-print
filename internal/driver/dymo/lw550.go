@@ -116,12 +116,15 @@ func (d *lw550) toStatus(s status550) *driver.Status {
 	return st
 }
 
-// mediaFor finds the roll a SKU names among the model's media: by a listed SKU (EU S07… numbers) or by
+// mediaFor finds the roll a SKU names among the model's media: by its codes (EU S07… numbers) or by
 // the number in the media id (dymo-30252 = SKU 30252). Others are "unknown" with the SKU as the name.
 func (d *lw550) mediaFor(sku string) *devicedb.Media {
-	for _, md := range devicedb.Default().MediaFor(d.model) {
-		if md.SKU != "" && strings.EqualFold(md.SKU, sku) ||
-			strings.EqualFold(strings.TrimPrefix(md.ID, "dymo-"), sku) {
+	db := devicedb.Default()
+	if md, ok := db.MediaByCode(d.model, sku); ok {
+		return &md
+	}
+	for _, md := range db.MediaFor(d.model) {
+		if strings.EqualFold(strings.TrimPrefix(md.ID, "dymo-"), sku) {
 			return &md
 		}
 	}

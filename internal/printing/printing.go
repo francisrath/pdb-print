@@ -708,6 +708,9 @@ func MediaName(m *devicedb.Media) string {
 		return "none"
 	}
 	if m.ID == "unknown" {
+		if m.WidthMM == 0 && m.Name != "" { // named by a code the printer reported (a roll's barcode or SKU)
+			return "unknown " + m.Name
+		}
 		return fmt.Sprintf("unknown %s %gx%g mm", m.Kind, m.WidthMM, m.LengthMM)
 	}
 	return m.ID
