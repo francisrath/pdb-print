@@ -11,20 +11,23 @@ import (
 func TestDymoModels(t *testing.T) {
 	db := devicedb.Default()
 	models := db.Models("dymo")
-	if len(models) < 11 {
+	if len(models) < 14 {
 		t.Fatalf("dymo models: %d", len(models))
 	}
 	for _, m := range models {
 		head := 672
-		if m.ID == "LabelWriter-4XL" {
+		if m.ID == "LabelWriter-4XL" || m.ID == "LabelWriter-5XL" {
 			head = 1248 // 4.16 in at 300 dpi
 		}
 		conns := []string{"usb"}
-		if m.Dialect == "lw300" {
+		switch m.ID {
+		case "LabelWriter-330", "LabelWriter-330-Turbo":
 			conns = []string{"usb", "serial"} // the 330s also have an RS-232 port
+		case "LabelWriter-550-Turbo", "LabelWriter-5XL":
+			conns = []string{"usb", "tcp"} // Ethernet (550 tech ref, "LAN Printer Interface")
 		}
 		if m.Vendor != "DYMO" || m.DPI != 300 || m.HeadPins != head || !slices.Equal(m.Transports, conns) ||
-			(m.Dialect != "lw400" && m.Dialect != "lw300") || m.QuirkBool("darkness") != (m.Dialect == "lw400") {
+			!slices.Contains([]string{"lw300", "lw400", "lw550"}, m.Dialect) || m.QuirkBool("darkness") != (m.Dialect != "lw300") {
 			t.Errorf("%s: %+v", m.ID, m)
 		}
 		if len(m.Match.USB) == 0 {
@@ -48,8 +51,14 @@ func TestDymoModels(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := db.Model("LabelWriter-550"); ok {
-		t.Error("the chip-locked 5xx series must not be listed")
+	for _, id := range []string{"LabelWriter-550", "LabelWriter-550-Turbo", "LabelWriter-5XL"} {
+		if m, ok := db.Model(id); !ok || m.Dialect != "lw550" {
+			t.Errorf("%s: not an lw550 model", id)
+		}
+	}
+	// the EU S07… numbers a 550 may report from the roll's NFC tag (free-dmo's notes: S0722400 is 36×89 mm)
+	if md, _ := db.Media("dymo-99012"); md.SKU != "S0722400" || md.WidthMM != 36 || md.LengthMM != 89 {
+		t.Errorf("dymo-99012: %+v", md)
 	}
 	if m, _ := db.Model("LabelWriter-450"); len(db.MediaFor(m)) == 0 || slices.Contains(m.Media, "dymo-1744907") {
 		t.Errorf("LabelWriter-450 media: %v", m.Media)

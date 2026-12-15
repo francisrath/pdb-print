@@ -59,6 +59,9 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | LabelWriter-4XL | USB | dymo/lw400 |  |
 | 🟡 | LabelWriter-Duo | USB | dymo/lw400 |  |
 | 🟡 | LabelWriter-Twin-Turbo | USB | dymo/lw400 |  |
+| 🟡 | LabelWriter-550 | USB | dymo/lw550 |  |
+| 🟡 | LabelWriter-550-Turbo | USB, Network | dymo/lw550 |  |
+| 🟡 | LabelWriter-5XL | USB, Network | dymo/lw550 |  |
 
 ### Generic
 
@@ -251,7 +254,6 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 
 | | Printer | Why |
 |---|---|---|
-| ❌ | DYMO LabelWriter 5xx series | Labels are chip-locked and the protocol is undocumented. |
 | ❌ | Printers that only work through a vendor cloud app | There is no local connection to print over. |
 
 ## Test an untested printer
