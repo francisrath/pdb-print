@@ -443,6 +443,9 @@ func (a *app) serve(ctx context.Context, args []string) error {
 			_ = folder.Run(ctx)
 		}()
 	}
+	if err := srv.EnsureEnvPairingKey(); err != nil {
+		a.log.Warn("no connect link for Part-DB's print button: can't save the pairing key", "err", err)
+	}
 	jobsDone := a.startAgentJobs(ctx, srv)
 	stats := &telemetry.Sender{Store: srv.Stats, Version: appVersion(), Config: srv.Config, AgentAPI: jobsDone.hasAPI, Log: a.log,
 		Renderer: func() string { name, _, _ := strings.Cut(a.renderer(), " "); return name }}

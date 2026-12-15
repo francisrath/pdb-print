@@ -249,6 +249,7 @@ instances:                         # the Part-DB to fetch labels from
     # token: kept in the OS keychain; in the file (0600) only where there is none (Docker, headless)
     # pairing_key: signs bookmarklet handoffs
 agent_id: 3f0c…                    # random UUID for the agent job API, stable across token changes
+# env_pairing_key: the pairing key when only PDB_PRINT_URL/PDB_PRINT_TOKEN name Part-DB (Docker)
 
 printers:
   - id: ql810

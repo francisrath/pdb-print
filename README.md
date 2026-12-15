@@ -150,6 +150,14 @@ open to the network for a while: the code is in `docker logs`, and
 `docker exec <container> pdb-print pair` opens it again. In a container there is no OS keychain: the
 token is kept in the config file (0600). The container has no Bluetooth.
 
+Part-DB's Print button hands labels from your browser to the agent at `http://127.0.0.1:8631`, so
+it reaches a container only from a browser on the Docker host or through an SSH tunnel:
+`ssh -N -L 8631:127.0.0.1:8631 you@docker-host` (TrueNAS: turn on "Allow TCP Port Forwarding" in
+the SSH service). Then open `http://127.0.0.1:8631` and click "Connect Part-DB's print button to
+this agent" once in that browser; the tunnel has to be open whenever you print. This also works
+when Part-DB is set only through `PDB_PRINT_URL`/`PDB_PRINT_TOKEN`: the agent keeps its pairing key
+in the config file.
+
 **Anything else:** archives for macOS (universal) and Linux are on the
 [releases page](https://github.com/francisrath/pdb-print/releases).
 
