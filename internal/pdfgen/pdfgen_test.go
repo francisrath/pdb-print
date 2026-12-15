@@ -10,20 +10,29 @@ import (
 	"github.com/boombuler/barcode/qr"
 )
 
+// A long line is shrunk to fit the card's width, down to minTextMM, then shortened.
 func TestTestCardLinesFit(t *testing.T) {
 	long := "v0.0.0-20261027104429-2e18cb8f1a2b+dirty"
-	pdf := string(TestCard(29, 90, []string{"pdb-print test", long}))
-	m := regexp.MustCompile(`/F1 ([0-9.]+) Tf 3 [0-9.]+ Td \(([^)]*)\)`).FindAllStringSubmatch(pdf, -1)
-	if len(m) != 2 {
-		t.Fatalf("text lines: %v", m)
-	}
-	short, _ := strconv.ParseFloat(m[0][1], 64)
-	shrunk, _ := strconv.ParseFloat(m[1][1], 64)
-	if shrunk >= short {
-		t.Errorf("long line not shrunk: %v vs %v", shrunk, short)
-	}
-	if w := shrunk * textWidthEm(long); w > 29-5.5 {
-		t.Errorf("long line %.1f mm wide", w)
+	for _, tc := range []struct {
+		w   float64
+		cut bool
+	}{{29, true}, {62, false}} {
+		pdf := string(TestCard(tc.w, 90, []string{"pdb-print test", long}))
+		m := textRe.FindAllStringSubmatch(pdf, -1)
+		if len(m) != 3 || m[0][4] != "TOP" {
+			t.Fatalf("%v mm: text: %v", tc.w, m)
+		}
+		short, _ := strconv.ParseFloat(m[1][1], 64)
+		shrunk, _ := strconv.ParseFloat(m[2][1], 64)
+		if shrunk >= short || shrunk < minTextMM {
+			t.Errorf("%v mm: long line at %v mm, first at %v", tc.w, shrunk, short)
+		}
+		if w := shrunk * textWidthEm(m[2][4]); w > tc.w-5.5 {
+			t.Errorf("%v mm: long line %.1f mm wide", tc.w, w)
+		}
+		if cut := strings.HasSuffix(m[2][4], "..."); cut != tc.cut {
+			t.Errorf("%v mm: %q cut %v, want %v", tc.w, m[2][4], cut, tc.cut)
+		}
 	}
 }
 
@@ -126,5 +135,79 @@ func TestTestCardBorderInset(t *testing.T) {
 	pdf := string(TestCard(102, 102, []string{"pdb-print test"}))
 	if !strings.Contains(pdf, "1.00 1.00 100.00 100.00 re S") {
 		t.Errorf("border not 1 mm inside:\n%.300s", pdf[strings.Index(pdf, "re S")-60:])
+	}
+}
+
+var textRe = regexp.MustCompile(`/F1 ([0-9.]+) Tf ([0-9.]+) ([0-9.]+) Td \(([^)]*)\) Tj`)
+
+// Test card text is never smaller than minTextMM and never runs past the card: lines are shortened or
+// left out instead (issue #63: 1 mm text on 12 mm tape was unreadable). Narrow cards run along the label.
+func TestTestCardTextSize(t *testing.T) {
+	lines := []string{"pdb-print test", "PT-P750W", "tze-12", "70 dots", "v0.0.0-20261027104429-2e18cb8f1a2b+dirty"}
+	for _, tc := range []struct {
+		w, h  float64
+		along bool
+	}{
+		{9.88, 0, true}, {7.06, 0, true}, {4.5, 0, true}, {18.06, 0, true}, {12, 22, true}, {17, 54, true},
+		{29, 0, false}, {62, 0, false}, {54, 17, false}, {102, 152, false},
+	} {
+		h := tc.h
+		if h == 0 { // continuous
+			h = TestCardLength(tc.w, lines, "1/5")
+		}
+		pdf := string(TestCardTagged(tc.w, h, lines, "1/5"))
+		if got := strings.Contains(pdf, "q 0 -1 1 0 0 "); got != tc.along {
+			t.Errorf("%vx%v: turned %v, want %v", tc.w, h, got, tc.along)
+		}
+		cardW := tc.w // the card's own width: its length when it is turned
+		if tc.along {
+			cardW = h
+		}
+		for _, m := range textRe.FindAllStringSubmatch(pdf, -1) {
+			fs, _ := strconv.ParseFloat(m[1], 64)
+			x, _ := strconv.ParseFloat(m[2], 64)
+			if fs < minTextMM {
+				t.Errorf("%vx%v: %q at %.2f mm", tc.w, h, m[4], fs)
+			}
+			if end := x + fs*textWidthEm(m[4]); end > cardW-2.5+0.01 {
+				t.Errorf("%vx%v: %q ends at %.1f mm", tc.w, h, m[4], end)
+			}
+		}
+	}
+}
+
+// On continuous tape a narrow card gets as long as its lines need, so none is left out; where no text
+// fits at all (6 mm tape) it stays 40 mm.
+func TestTestCardLength(t *testing.T) {
+	lines := []string{"pdb-print test", "PT-P750W", "tze-12", "70 dots", "v0.5.0-3-g4f060fe"}
+	for _, tc := range []struct {
+		w        float64
+		min, max float64
+	}{{62, 40, 40}, {29, 40, 40}, {9.88, 41, 119}, {7.06, 41, 119}, {4.5, 40, 40}} {
+		l := TestCardLength(tc.w, lines, "")
+		if l < tc.min || l > tc.max {
+			t.Errorf("%v mm wide: %v mm long, want %v-%v", tc.w, l, tc.min, tc.max)
+			continue
+		}
+		if tc.w > 5 {
+			pdf := string(TestCard(tc.w, l, lines))
+			for _, s := range lines {
+				if !strings.Contains(pdf, "("+s+") Tj") {
+					t.Errorf("%v mm wide: %q missing", tc.w, s)
+				}
+			}
+		}
+	}
+}
+
+func TestShorten(t *testing.T) {
+	if s, ok := shorten("pdb-print test", 100); s != "pdb-print test" || !ok {
+		t.Errorf("fits: %q %v", s, ok)
+	}
+	if s, ok := shorten("pdb-print test", 4); s != "pdb-pri..." || !ok || textWidthEm(s) > 4 {
+		t.Errorf("cut: %q %v (%.3f em)", s, ok, textWidthEm(s))
+	}
+	if _, ok := shorten("pdb-print test", 0.5); ok {
+		t.Error("nothing fits, want false")
 	}
 }
