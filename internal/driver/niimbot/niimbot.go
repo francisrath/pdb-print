@@ -360,9 +360,6 @@ func (n *niimbot) fromTag(st *driver.Status, t tag) {
 			st.Media = &devicedb.Media{ID: "unknown", Name: "Niimbot roll " + t.barcode}
 		}
 	}
-	if st.Detail != "" {
-		return
-	}
 	var about []string
 	if st.MediaType != "" {
 		about = append(about, st.MediaType)
@@ -370,14 +367,22 @@ func (n *niimbot) fromTag(st *driver.Status, t tag) {
 	if t.barcode != "" {
 		about = append(about, "roll "+t.barcode)
 	}
-	if t.left >= 0 {
-		st.Detail = fmt.Sprintf("%d labels left on the roll", t.left)
-		if len(about) > 0 {
-			st.Detail += " (" + strings.Join(about, ", ") + ")"
+	var d string
+	switch {
+	case st.Detail != "": // a warning (battery low) comes first; the roll is still named
+		d = st.Detail
+		if t.barcode != "" {
+			d += "; roll " + t.barcode
 		}
-	} else if t.barcode != "" {
-		st.Detail = strings.Join(about, ", ")
+	case t.left >= 0:
+		d = fmt.Sprintf("%d labels left on the roll", t.left)
+		if len(about) > 0 {
+			d += " (" + strings.Join(about, ", ") + ")"
+		}
+	default:
+		d = strings.Join(about, ", ")
 	}
+	st.Detail = d
 }
 
 // Print needs a good status first, sends the job packet by packet (waiting for each answer), waits for the
