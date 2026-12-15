@@ -98,7 +98,8 @@ func USB(db *devicedb.DB, sysfs string) ([]Candidate, error) {
 
 // OtherPorts drops from ports (serial.Ports()) the ones a printer in found is on: a serial candidate's
 // device, and on macOS the port it makes for a paired Bluetooth Classic printer, /dev/cu.<name> with
-// spaces as dashes, so the bt entry isn't listed again as an unknown port.
+// spaces as dashes, so the bt entry isn't listed again as an unknown port. An unknown
+// bt printer keeps its port: that line is the only config hint it gets.
 func OtherPorts(found []Candidate, ports []string) []string {
 	return slices.DeleteFunc(ports, func(p string) bool {
 		return slices.ContainsFunc(found, func(c Candidate) bool {
@@ -106,7 +107,7 @@ func OtherPorts(found []Candidate, ports []string) []string {
 			case "serial":
 				return c.Device == p
 			case "bt":
-				return c.BTName != "" && p == "/dev/cu."+strings.ReplaceAll(c.BTName, " ", "-")
+				return c.Status != Unknown && c.BTName != "" && p == "/dev/cu."+strings.ReplaceAll(c.BTName, " ", "-")
 			}
 			return false
 		})
