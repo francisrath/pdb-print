@@ -209,7 +209,7 @@ func TestRFID(t *testing.T) {
 		want tag
 		ok   bool
 	}{
-		// read from a B21S, 2026-11-23: a round T50×50 roll and a T40×30 clear one
+		// read from a B21S, 2026-11-23: a white round 50×50 roll and a clear round one
 		{name: "real round", tag: "881d781df6960000083033313132313136105043304643313833303930303036373200b4000f01",
 			want: tag{"03112116", "PC0FC18309000672", 165, 1}, ok: true},
 		{name: "real transparent", tag: "881d0d306195000008303330333232303210504330464232313331333030303830370" + "0b4002405",
@@ -245,7 +245,7 @@ func TestMediaFromRFID(t *testing.T) {
 		barcode, media, name, detail string
 	}{
 		{"03112116", "niimbot-50x50", "Niimbot 50×50 mm", "165 labels left on the roll (with-gaps, roll 03112116)"},
-		{"03032202", "niimbot-40x30", "Niimbot 40×30 mm", "165 labels left on the roll (with-gaps, roll 03032202)"},
+		{"03032202", "niimbot-50x50", "Niimbot 50×50 mm", "165 labels left on the roll (with-gaps, roll 03032202)"},
 		{"09999999", "unknown", "Niimbot roll 09999999", "165 labels left on the roll (with-gaps, roll 09999999)"},
 	} {
 		tag := cat(make([]byte, 8), append([]byte{byte(len(tc.barcode))}, tc.barcode...), []byte{1, '1'}, []byte{0, 180, 0, 15, 1})

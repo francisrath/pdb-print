@@ -22,7 +22,11 @@ models:
     quirks: {ble_service: "e7810a71-73ae-499d-8c15-faa9aef0c3f2", ble_write: "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
       ble_notify: "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f", ble_gap_ms: 10, density_max: 5, darkness: true, needs_status: true}
     media: [niimbot-50x30, niimbot-50x20, niimbot-50x50, niimbot-50x70, niimbot-50x80, niimbot-40x30,
-      niimbot-40x20, niimbot-30x20, niimbot-30x15, niimbot-25x15]
+      niimbot-40x20, niimbot-30x20, niimbot-30x15, niimbot-25x15, niimbot-20x30, niimbot-20x40,
+      niimbot-20x100, niimbot-25x50, niimbot-25x60, niimbot-25x67, niimbot-30x14, niimbot-30x30,
+      niimbot-30x40, niimbot-30x60, niimbot-30x170, niimbot-31x31, niimbot-34x34, niimbot-40x15,
+      niimbot-40x40, niimbot-40x60, niimbot-40x70, niimbot-41x41, niimbot-45x20, niimbot-45x80,
+      niimbot-50x15, niimbot-50x25, niimbot-50x40, niimbot-50x90, niimbot-50x100]
   - {<<: *niimbot, id: B21, dialect: b21, match: {ble_name: "^B21-"}}
   # tested 2026-11-23 (hardware 40.10, firmware 40.27): niimbluelib's D110 task printed a blank label as the
   # first job on each connection (as niimblue #108 saw on a D101); the B1 task prints at once (40.27 and 40.36). Its USB-C port
@@ -43,7 +47,8 @@ models:
       ble_notify: "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f", ble_gap_ms: 10, density_max: 3, lid_inverted: true,
       darkness: true, needs_status: true}
     media: [niimbot-12x40, niimbot-12x22, niimbot-12x30, niimbot-12x75, niimbot-12x109, niimbot-14x22,
-      niimbot-14x30, niimbot-14x60, niimbot-15x30, niimbot-15x50]
+      niimbot-14x30, niimbot-14x60, niimbot-15x30, niimbot-15x50, niimbot-13x35, niimbot-14x25,
+      niimbot-14x28, niimbot-14x40, niimbot-14x50, niimbot-14x54]
   - {<<: *narrow, id: D11S, match: {ble_name: "^D11S-"}}
   - {<<: *narrow, id: D110, dialect: d110, match: {ble_name: "^D110-"}}
   # niimbluelib names no print task for the B18; d110 is the one the other 96-dot models of its age take.
@@ -57,31 +62,66 @@ models:
 
 # Niimbot die-cut rolls (width across the head × length, mm): common retail sizes and niimblue's presets
 # (MIT, github.com/MultiMote/niimblue). Dots come from the model's dpi; the width is limited to its head.
-# codes: the barcodes on rolls of that size, which the printer reads from the roll's RFID tag (`pdb-print
-# status` shows it) – the tag names no size, so each barcode is listed here as it is met on a real roll.
-# Met so far (B21S, 2026-12): 03112116 = round labels sold as T50×50 Clear Round (about 49 mm across),
-# 03032202 = T40×30 Clear (the tag says transparent).
+# codes: the barcodes of rolls of that size, which the printer reads from the roll's RFID tag (`pdb-print
+# status` shows it). The tag names no size; Niimbot's app looks the barcode up online. These were looked up
+# once, 2026-12-15, in Niimbot's public catalogue (getCloudTemplateByOneCode, seeded from niim-rs's rolls
+# table, Apache-2.0, github.com/twitchyliquid64/niim-rs, and the barcodes of Niimbot's cloud templates): each
+# roll's codes, including its retail EAN-13s. The size comes from Niimbot's product name ("T14*30" = 14 mm
+# across the head, 30 mm along the feed), checked against the size the lookup gave. Left out: rolls wider
+# than 50 mm (B3S, M2: not in this database), two-row ("…/2R") and cable rolls ("25*38+40"), and rolls
+# without a size in their name. A roll not listed prints on the printer's `media:`.
 media:
-  - {id: niimbot-50x30, name: Niimbot 50×30 mm, kind: die_cut, width_mm: 50, length_mm: 30}
-  - {id: niimbot-50x20, name: Niimbot 50×20 mm, kind: die_cut, width_mm: 50, length_mm: 20}
-  - {id: niimbot-50x50, name: Niimbot 50×50 mm, kind: die_cut, width_mm: 50, length_mm: 50, codes: ["03112116"]}
-  - {id: niimbot-50x70, name: Niimbot 50×70 mm, kind: die_cut, width_mm: 50, length_mm: 70}
-  - {id: niimbot-50x80, name: Niimbot 50×80 mm, kind: die_cut, width_mm: 50, length_mm: 80}
-  - {id: niimbot-40x30, name: Niimbot 40×30 mm, kind: die_cut, width_mm: 40, length_mm: 30, codes: ["03032202"]}
-  - {id: niimbot-40x20, name: Niimbot 40×20 mm, kind: die_cut, width_mm: 40, length_mm: 20}
-  - {id: niimbot-30x20, name: Niimbot 30×20 mm, kind: die_cut, width_mm: 30, length_mm: 20}
-  - {id: niimbot-30x15, name: Niimbot 30×15 mm, kind: die_cut, width_mm: 30, length_mm: 15}
-  - {id: niimbot-25x15, name: Niimbot 25×15 mm, kind: die_cut, width_mm: 25, length_mm: 15}
-  - {id: niimbot-12x40, name: Niimbot 12×40 mm, kind: die_cut, width_mm: 12, length_mm: 40}
-  - {id: niimbot-12x22, name: Niimbot 12×22 mm, kind: die_cut, width_mm: 12, length_mm: 22}
-  - {id: niimbot-12x30, name: Niimbot 12×30 mm, kind: die_cut, width_mm: 12, length_mm: 30}
-  - {id: niimbot-12x75, name: Niimbot 12×75 mm, kind: die_cut, width_mm: 12, length_mm: 75}
+  - {id: niimbot-50x30, name: Niimbot 50×30 mm, kind: die_cut, width_mm: 50, length_mm: 30, codes: ["010424698", "010424703", "010424708", "01142240", "011526263", "020625005", "021225003", "021925253", "02262167", "022824255", "03052209", "03052222", "03102119", "040426053", "040726110", "041025001", "04162113", "042224055", "042225005", "042326201", "050724206", "05142208", "052124177", "052126061", "05262150", "061625108", "061625173", "06202055", "062623012", "06282164", "06282169", "07032161", "070626198", "07112067", "071123021", "071323014", "080425166", "08282060", "082825078", "090225262", "090323018", "091123005", "09142054", "091726011", "09272204", "10122150", "102425141", "102425142", "10262175", "10262260", "10291852", "10292112", "110125004", "110825008", "111225131", "11262111", "120826304", "120826321", "121123110", "12132202", "12142109", "122323252", "20171230000009", "4580830421641", "6942639201813", "6942639205361", "6942639210228", "6942639210280", "6942639214035", "6942639215384", "6942639216008", "6942639216077", "6942639218873", "6942639231209", "6942639231810", "6942639239656", "6942639239724", "69522800000558", "6971501222748", "6971501227941", "6972842743268", "6975746630375", "6975746632096", "6975746633741", "6977031210569", "6977031212037", "6977031214215", "6977031218183", "6977031218527", "6977388391614", "6977388393144", "6977388396114", "6977388398910", "6978061951347", "6978061952863", "6978061953013", "6978061953204", "6978061957028", "6978642801719", "6978642804963", "6978642808695"]}
+  - {id: niimbot-50x20, name: Niimbot 50×20 mm, kind: die_cut, width_mm: 50, length_mm: 20, codes: ["07182153", "6971501224186", "6977388393274"]}
+  - {id: niimbot-50x50, name: Niimbot 50×50 mm, kind: die_cut, width_mm: 50, length_mm: 50, codes: ["010424608", "01162160", "02262165", "03032202", "03112116", "04072106", "051326130", "070323018", "07122124", "07182154", "071924164", "073026270", "080924002", "08282061", "09052001", "10082003", "101625194", "110825013", "11122069", "11262119", "112723291", "112723292", "112723293", "12222117", "122723005", "20171230000007", "20180331000008", "6942639200151", "6942639222474", "6942639228209", "6971501220560", "6971501224377", "6975746632775", "6977031212075", "6977388391683", "6977388395476", "6978061956106"]}
+  - {id: niimbot-50x70, name: Niimbot 50×70 mm, kind: die_cut, width_mm: 50, length_mm: 70, codes: ["022726208", "05092107", "050924259", "052724258", "06222212", "062723015", "073026267", "09142055", "091423020", "101625243", "11202062", "112723297", "120826319", "12222114", "6942639222443", "6942639239700", "69522800000938", "6971501220577", "6971501224032", "6975746634380", "6975746634472", "6977031213485", "6977031219197"]}
+  - {id: niimbot-50x80, name: Niimbot 50×80 mm, kind: die_cut, width_mm: 50, length_mm: 80, codes: ["010424601", "010424770", "01162101", "032426256", "042325264", "042826021", "05092122", "051326166", "051923030", "07122123", "071924107", "080924001", "08102105", "10182102", "11262112", "11262118", "112723296", "120826314", "120826316", "6942639212741", "6942639239663", "6942639239670", "69522800000798", "6971501220607", "6971501224049", "6975746630351", "6975746632140", "6975746633598", "6977388391638", "6978061954843", "6978642800545"]}
+  - {id: niimbot-40x30, name: Niimbot 40×30 mm, kind: die_cut, width_mm: 40, length_mm: 30, codes: ["010424763", "01182150", "012026182", "022425229", "02262179", "02282312", "022824259", "03112102", "031225267", "040724014", "040824041", "05092121", "05152061", "052523023", "060226072", "060923002", "061026037", "070626200", "07182158", "072325163", "073025122", "080425070", "081926051", "08262104", "08282055", "082823019", "082823057", "08312299", "09032060", "09142057", "09162005", "09252159", "09292011", "10291879", "11102108", "11122067", "11161853", "11202067", "120826297", "120826298", "122623023", "20171112000004", "6942639210297", "6942639214387", "6942639214530", "6942639224737", "6942639239595", "6942639239601", "6971501224247", "6971501224315", "6971501227750", "6971501227798", "6975746630245", "6975746630269", "6975746632102", "6975746632188", "6975746632799", "6975746632805", "6977031210545", "6977031219982", "6978061951255", "6978061956144", "6978642803683", "6978642805793", "6978642807575"]}
+  - {id: niimbot-40x20, name: Niimbot 40×20 mm, kind: die_cut, width_mm: 40, length_mm: 20, codes: ["010424153", "010424602", "01102214", "022726206", "030226102", "03112113", "03112114", "032025221", "040726114", "041626123", "05092104", "05262293", "060226027", "060923005", "070626199", "070726069", "070726278", "071123018", "071924270", "080624222", "080625252", "080725137", "080725178", "08182059", "082026285", "082026287", "08282054", "09142050", "09142058", "112523208", "11262109", "11262116", "120325134", "120424267", "120826294", "12291950", "6942639206078", "6942639207068", "6942639207129", "6942639207778", "6942639207877", "6942639213540", "6942639213557", "6942639214523", "6942639218880", "6942639219146", "6942639225284", "6942639225307", "6942639226694", "6942639239571", "69522800011098", "6971501222724", "6971501227743", "6975746630122", "6975746632072", "6975746633567", "6978061951279", "6978061953105", "6978061953136", "6978061956168", "6978061956984", "6978642806516"]}
+  - {id: niimbot-30x20, name: Niimbot 30×20 mm, kind: die_cut, width_mm: 30, length_mm: 20, codes: ["010424152", "010424606", "042826043", "05092101", "070626201", "08282052", "11262108", "6942639218897", "69522800002158", "6971501224100", "6971501227699"]}
+  - {id: niimbot-30x15, name: Niimbot 30×15 mm, kind: die_cut, width_mm: 30, length_mm: 15, codes: ["050924001", "070424277", "071924261", "081224182", "091423317", "122024001", "123025035", "123025201", "6942639204395", "6942639220814", "6942639240454", "6977031216288", "6978061957066"]}
+  - {id: niimbot-25x15, name: Niimbot 25×15 mm, kind: die_cut, width_mm: 25, length_mm: 15, codes: ["123025026", "123025197", "6942639204364", "6942639213113"]}
+  - {id: niimbot-12x40, name: Niimbot 12×40 mm, kind: die_cut, width_mm: 12, length_mm: 40, codes: ["010424777", "010424809", "01222281", "012326029", "02242204", "032825002", "041025002", "060625105", "08192107", "091225177", "09132069", "09142157", "09172171", "10262171", "102825116", "11242009", "120425109", "6942639214813", "6971501223981", "6971501224575", "6972842740175", "6972842740328", "6972842740861", "6972842743572", "6972842747617", "6975746631211", "6975746631297", "6977031210613", "6977031211887", "6977031214406", "6977031217360", "6978061950197", "6978061952610", "6978642809913"]}
+  - {id: niimbot-12x22, name: Niimbot 12×22 mm, kind: die_cut, width_mm: 12, length_mm: 22, codes: ["6972842747549"]}
+  - {id: niimbot-12x30, name: Niimbot 12×30 mm, kind: die_cut, width_mm: 12, length_mm: 30, codes: ["091225179", "102825115", "6972842743565", "6978642809920"]}
+  - {id: niimbot-12x75, name: Niimbot 12×75 mm, kind: die_cut, width_mm: 12, length_mm: 75, codes: ["06232104", "6975746632041"]}
   - {id: niimbot-12x109, name: Niimbot 12×109 mm (cable flag), kind: die_cut, width_mm: 12, length_mm: 109}
   - {id: niimbot-14x22, name: Niimbot 14×22 mm, kind: die_cut, width_mm: 14, length_mm: 22}
-  - {id: niimbot-14x30, name: Niimbot 14×30 mm, kind: die_cut, width_mm: 14, length_mm: 30}
-  - {id: niimbot-14x60, name: Niimbot 14×60 mm, kind: die_cut, width_mm: 14, length_mm: 60}
-  - {id: niimbot-15x30, name: Niimbot 15×30 mm, kind: die_cut, width_mm: 15, length_mm: 30}
-  - {id: niimbot-15x50, name: Niimbot 15×50 mm, kind: die_cut, width_mm: 15, length_mm: 50}
+  - {id: niimbot-14x30, name: Niimbot 14×30 mm, kind: die_cut, width_mm: 14, length_mm: 30, codes: ["010424781", "010424830", "010424879", "02092303", "022824281", "06222215", "07072205", "07072208", "070826256", "071426078", "08152232", "11172104", "12142288", "12242117", "6942639219580", "6942639219986", "6971501227644", "6972842741066", "6972842743725", "6972842747129", "6972842747655", "6975746631426", "6975746633611", "6975746634687", "6975746637466", "6977031218343"]}
+  - {id: niimbot-14x60, name: Niimbot 14×60 mm, kind: die_cut, width_mm: 14, length_mm: 60, codes: ["06172304", "6975746633727", "6977031218985"]}
+  - {id: niimbot-15x30, name: Niimbot 15×30 mm, kind: die_cut, width_mm: 15, length_mm: 30, codes: ["012026216", "022324001", "02282280", "03061901", "07022059", "07072152", "07182163", "09132064", "26290423", "6942639206368", "6971501224599", "6971501225428", "6971501225558", "6971501225817", "6972842740045", "6972842740182", "6972842743589", "6977388399108"]}
+  - {id: niimbot-15x50, name: Niimbot 15×50 mm, kind: die_cut, width_mm: 15, length_mm: 50, codes: ["010424787", "102825117", "112423208", "6942639223303", "6971501224605", "6972842743596", "6972842747587"]}
+  - {id: niimbot-13x35, name: Niimbot 13×35 mm, kind: die_cut, width_mm: 13, length_mm: 35, codes: ["010424816", "041724081", "08072171", "08092107", "090524001", "11062161", "112423206", "6942639209628", "6978642801825"]}
+  - {id: niimbot-14x25, name: Niimbot 14×25 mm, kind: die_cut, width_mm: 14, length_mm: 25, codes: ["010424877", "6942639209604", "6971501229174", "6972842743848"]}
+  - {id: niimbot-14x28, name: Niimbot 14×28 mm, kind: die_cut, width_mm: 14, length_mm: 28, codes: ["010424878", "03172001", "07052201", "6972842747198", "6975746633710"]}
+  - {id: niimbot-14x40, name: Niimbot 14×40 mm, kind: die_cut, width_mm: 14, length_mm: 40, codes: ["010424783", "010424881", "01112103", "021325262", "05092172", "05292005", "08152233", "090324002", "092323004", "6942639215759", "6972842743831", "6972842747044", "6972842747556", "6975746633604", "6978061953877", "6978061957165", "6978061958667", "6978061958681"]}
+  - {id: niimbot-14x50, name: Niimbot 14×50 mm, kind: die_cut, width_mm: 14, length_mm: 50, codes: ["040824025", "04112204", "060226270", "08202164", "102926227", "6942639235092"]}
+  - {id: niimbot-14x54, name: Niimbot 14×54 mm, kind: die_cut, width_mm: 14, length_mm: 54, codes: ["06172280", "6942639211232"]}
+  - {id: niimbot-20x30, name: Niimbot 20×30 mm, kind: die_cut, width_mm: 20, length_mm: 30, codes: ["010924600", "6975746636940", "6977388393373", "6978642804284"]}
+  - {id: niimbot-20x40, name: Niimbot 20×40 mm, kind: die_cut, width_mm: 20, length_mm: 40, codes: ["010924601", "02252206", "08042118", "11242283", "11282282", "6975746631006", "6975746637022", "6975746637114", "6977388393380", "6978642804499"]}
+  - {id: niimbot-20x100, name: Niimbot 20×100 mm, kind: die_cut, width_mm: 20, length_mm: 100, codes: ["101224125"]}
+  - {id: niimbot-25x50, name: Niimbot 25×50 mm, kind: die_cut, width_mm: 25, length_mm: 50, codes: ["02252207", "040924192", "060624001", "08042122", "11242287", "6942639210273", "6975746631020", "6975746632522", "6975746636919", "6975746637008"]}
+  - {id: niimbot-25x60, name: Niimbot 25×60 mm, kind: die_cut, width_mm: 25, length_mm: 60, codes: ["04162207", "08042123", "6975746631037", "6975746634434"]}
+  - {id: niimbot-25x67, name: Niimbot 25×67 mm, kind: die_cut, width_mm: 25, length_mm: 67, codes: ["092024077"]}
+  - {id: niimbot-30x14, name: Niimbot 30×14 mm, kind: die_cut, width_mm: 30, length_mm: 14, codes: ["010824110", "081224235", "6942639211331", "6942639223075"]}
+  - {id: niimbot-30x30, name: Niimbot 30×30 mm, kind: die_cut, width_mm: 30, length_mm: 30, codes: ["032625158", "6971501227712"]}
+  - {id: niimbot-30x40, name: Niimbot 30×40 mm, kind: die_cut, width_mm: 30, length_mm: 40, codes: ["01042152", "010424611", "082823016", "090223012", "12162078", "69522800002398", "6971501224001", "6971501227729", "6978061958391"]}
+  - {id: niimbot-30x60, name: Niimbot 30×60 mm, kind: die_cut, width_mm: 30, length_mm: 60, codes: ["012826135", "071924263", "081224135", "6942639203008"]}
+  - {id: niimbot-30x170, name: Niimbot 30×170 mm, kind: die_cut, width_mm: 30, length_mm: 170, codes: ["040724031", "082823007", "082826079", "6942639225840", "6977031217858", "6977388395124"]}
+  - {id: niimbot-31x31, name: Niimbot 31×31 mm, kind: die_cut, width_mm: 31, length_mm: 31, codes: ["010424622", "010424761", "012026207", "03102118", "03262006", "07082005", "102123170", "120826336", "6942639203480", "6942639206337", "6942639239878", "6975746630344", "6975746637497"]}
+  - {id: niimbot-34x34, name: Niimbot 34×34 mm, kind: die_cut, width_mm: 34, length_mm: 34, codes: ["041125217", "092525152", "112723295", "6942639212987", "6978642801061", "6978642802549", "6978642803836"]}
+  - {id: niimbot-40x15, name: Niimbot 40×15 mm, kind: die_cut, width_mm: 40, length_mm: 15, codes: ["061126152", "071924264", "122024002", "6942639217234", "6978061957059"]}
+  - {id: niimbot-40x40, name: Niimbot 40×40 mm, kind: die_cut, width_mm: 40, length_mm: 40, codes: ["010424618", "04022004", "10291804", "11202061", "120826331", "12222121", "6942639239830", "69522800015028", "6971501224254", "6971501227811"]}
+  - {id: niimbot-40x60, name: Niimbot 40×60 mm, kind: die_cut, width_mm: 40, length_mm: 60, codes: ["010424764", "022824258", "03102117", "040426052", "04072105", "070826246", "07132202", "07182159", "08282056", "090225250", "09032061", "09142052", "110825007", "11262117", "120826300", "120826301", "6942639210211", "6942639219542", "6942639239625", "69522800011308", "6971501222731", "6971501227828", "6972842748560", "6972842749840", "6975746632171", "6975746634410", "6978642809128"]}
+  - {id: niimbot-40x70, name: Niimbot 40×70 mm, kind: die_cut, width_mm: 40, length_mm: 70, codes: ["01041905", "03222122", "11262113", "6975746634540", "6977031212082"]}
+  - {id: niimbot-41x41, name: Niimbot 41×41 mm, kind: die_cut, width_mm: 41, length_mm: 41, codes: ["03102222", "11092202", "12092110"]}
+  - {id: niimbot-45x20, name: Niimbot 45×20 mm, kind: die_cut, width_mm: 45, length_mm: 20, codes: ["010424620", "030426197", "060723012", "11122070", "12222116", "6942639208201", "6942639210884", "6971501224148", "6971501227873"]}
+  - {id: niimbot-45x80, name: Niimbot 45×80 mm, kind: die_cut, width_mm: 45, length_mm: 80, codes: ["6977031219005"]}
+  - {id: niimbot-50x15, name: Niimbot 50×15 mm, kind: die_cut, width_mm: 50, length_mm: 15, codes: ["05262294", "69522800000868", "6971501224179", "6972842746627"]}
+  - {id: niimbot-50x25, name: Niimbot 50×25 mm, kind: die_cut, width_mm: 50, length_mm: 25, codes: ["061126148", "071924282", "6942639217227", "6978642800194", "6978642804475"]}
+  - {id: niimbot-50x40, name: Niimbot 50×40 mm, kind: die_cut, width_mm: 50, length_mm: 40, codes: ["010424613", "03222123", "6975746630337", "6977031214109", "6978061958407"]}
+  - {id: niimbot-50x90, name: Niimbot 50×90 mm, kind: die_cut, width_mm: 50, length_mm: 90, codes: ["6977388390877"]}
+  - {id: niimbot-50x100, name: Niimbot 50×100 mm, kind: die_cut, width_mm: 50, length_mm: 100, codes: ["081524160", "100924262", "6942639232046", "6978061953822", "6978061954409"]}
 
 # Labels wider than the head: the head prints the middle, the edges stay blank (rendered at the
 # label's full width and trimmed, not shrunk).
@@ -91,18 +131,40 @@ geometry:
   - {media: niimbot-14x60, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 480, edge_mm: 1}
   - {media: niimbot-15x30, head_pins: 96, dpi: 203, width_dots: 120, printable_width_dots: 96, printable_length_dots: 240, edge_mm: 1.5}
   - {media: niimbot-15x50, head_pins: 96, dpi: 203, width_dots: 120, printable_width_dots: 96, printable_length_dots: 400, edge_mm: 1.5}
+  - {media: niimbot-13x35, head_pins: 96, dpi: 203, width_dots: 104, printable_width_dots: 96, printable_length_dots: 280, edge_mm: 0.5}
+  - {media: niimbot-14x25, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 200, edge_mm: 1}
+  - {media: niimbot-14x28, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 224, edge_mm: 1}
+  - {media: niimbot-14x40, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 320, edge_mm: 1}
+  - {media: niimbot-14x50, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 400, edge_mm: 1}
+  - {media: niimbot-14x54, head_pins: 96, dpi: 203, width_dots: 112, printable_width_dots: 96, printable_length_dots: 432, edge_mm: 1}
   - {media: niimbot-14x22, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 264, edge_mm: 1}
   - {media: niimbot-14x30, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 360, edge_mm: 1}
   - {media: niimbot-14x60, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 720, edge_mm: 1}
   - {media: niimbot-15x30, head_pins: 144, dpi: 300, width_dots: 180, printable_width_dots: 144, printable_length_dots: 360, edge_mm: 1.5}
   - {media: niimbot-15x50, head_pins: 144, dpi: 300, width_dots: 180, printable_width_dots: 144, printable_length_dots: 600, edge_mm: 1.5}
-  - {media: niimbot-50x20, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 160, edge_mm: 1}
+  - {media: niimbot-13x35, head_pins: 144, dpi: 300, width_dots: 156, printable_width_dots: 144, printable_length_dots: 420, edge_mm: 0.5}
+  - {media: niimbot-14x25, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 300, edge_mm: 1}
+  - {media: niimbot-14x28, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 336, edge_mm: 1}
+  - {media: niimbot-14x40, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 480, edge_mm: 1}
+  - {media: niimbot-14x50, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 600, edge_mm: 1}
+  - {media: niimbot-14x54, head_pins: 144, dpi: 300, width_dots: 168, printable_width_dots: 144, printable_length_dots: 648, edge_mm: 1}
   - {media: niimbot-50x30, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 240, edge_mm: 1}
+  - {media: niimbot-50x20, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 160, edge_mm: 1}
   - {media: niimbot-50x50, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 400, edge_mm: 1}
   - {media: niimbot-50x70, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 560, edge_mm: 1}
   - {media: niimbot-50x80, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 640, edge_mm: 1}
-  - {media: niimbot-50x20, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 240, edge_mm: 1}
+  - {media: niimbot-50x15, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 120, edge_mm: 1}
+  - {media: niimbot-50x25, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 200, edge_mm: 1}
+  - {media: niimbot-50x40, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 320, edge_mm: 1}
+  - {media: niimbot-50x90, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 720, edge_mm: 1}
+  - {media: niimbot-50x100, head_pins: 384, dpi: 203, width_dots: 400, printable_width_dots: 384, printable_length_dots: 800, edge_mm: 1}
   - {media: niimbot-50x30, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 360, edge_mm: 1}
+  - {media: niimbot-50x20, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 240, edge_mm: 1}
   - {media: niimbot-50x50, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 600, edge_mm: 1}
   - {media: niimbot-50x70, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 840, edge_mm: 1}
   - {media: niimbot-50x80, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 960, edge_mm: 1}
+  - {media: niimbot-50x15, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 180, edge_mm: 1}
+  - {media: niimbot-50x25, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 300, edge_mm: 1}
+  - {media: niimbot-50x40, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 480, edge_mm: 1}
+  - {media: niimbot-50x90, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 1080, edge_mm: 1}
+  - {media: niimbot-50x100, head_pins: 576, dpi: 300, width_dots: 600, printable_width_dots: 576, printable_length_dots: 1200, edge_mm: 1}

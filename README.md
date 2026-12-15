@@ -540,9 +540,10 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
   label is `niimbot-12x40`). They advertise `<model>-<serial>`. `darkness` sets the density. Some units
   refuse rolls without Niimbot's RFID tag; the status shows how many labels the tag says are left, the kind
   of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer, and the roll's barcode
-  (`roll 03112116`). The tag names no label size, so pdb-print looks the barcode up in its own list of rolls
-  (`codes:` in `niimbot.yaml`): a roll it knows is used like a reported Brother roll, so `media: auto` is
-  enough and a label of the wrong size is refused. For a roll it doesn't know yet it prints on `media:` and
+  (`roll 03112116`). The tag names no label size, so pdb-print looks the barcode up in its own list of about
+  640 barcodes, taken once from Niimbot's catalogue (`codes:` in `niimbot.yaml`; nothing is looked up at
+  print time). A roll it knows is used like a reported Brother roll, so `media: auto` is enough and a label
+  of the wrong size is refused. For a roll it doesn't know yet it prints on `media:` and
   logs the barcode; please report it with the label size (`pdb-print report`) so it can be added. A B21S also
   prints over its USB-C cable, a USB serial port: `transport: {kind: serial, device: /dev/cu.usbmodem…}`
   on macOS (`/dev/ttyACM0` on Linux, `COM3` on Windows). That's the setup we recommend for a B21S that

@@ -461,7 +461,7 @@ func TestMediaCodesUnique(t *testing.T) {
 		}
 	}
 	b21s, _ := db.Model("B21S")
-	for code, want := range map[string]string{"03112116": "niimbot-50x50", "03032202": "niimbot-40x30", "s0722400": ""} {
+	for code, want := range map[string]string{"03112116": "niimbot-50x50", "03032202": "niimbot-50x50", "s0722400": ""} {
 		if md, ok := db.MediaByCode(b21s, code); md.ID != want || ok != (want != "") {
 			t.Errorf("B21S %s: %q %v, want %q", code, md.ID, ok, want)
 		}
