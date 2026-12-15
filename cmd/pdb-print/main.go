@@ -46,6 +46,7 @@ import (
 	"github.com/francisrath/pdb-print/internal/source/hotfolder"
 	"github.com/francisrath/pdb-print/internal/telemetry"
 	"github.com/francisrath/pdb-print/internal/transport/serial"
+	"github.com/francisrath/pdb-print/internal/transport/usb"
 	"github.com/francisrath/pdb-print/internal/update"
 	"github.com/francisrath/pdb-print/internal/wininstall"
 )
@@ -935,6 +936,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "usb:", err)
 		}
+		cs, _ = discovery.LinkSerial(db, cs, usb.SerialPorts())
 		found = append(found, cs...)
 	}
 	if !*noNet {
@@ -954,7 +956,10 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 	if bleNote != "" {
 		fmt.Fprintln(w, "\n"+bleNote)
 	}
-	if ports := serial.Ports(); len(ports) > 0 && !*noUSB {
+	ports := slices.DeleteFunc(serial.Ports(), func(p string) bool { // those a printer above is on
+		return slices.ContainsFunc(found, func(c discovery.Candidate) bool { return c.Kind == "serial" && c.Device == p })
+	})
+	if len(ports) > 0 && !*noUSB {
 		printSerialPorts(w, ports)
 	}
 	return nil
@@ -982,7 +987,10 @@ func printCandidates(w io.Writer, found []discovery.Candidate) {
 			addr = c.Address
 		}
 		fmt.Fprintf(w, "%-4s %-22s %-28s %s\n", c.Kind, addr, c.Name(), c.Status)
-		if c.Status != discovery.Unknown {
+		switch {
+		case c.Note != "":
+			fmt.Fprintf(w, "     model: %s\n     %s\n", c.ModelID, c.Note)
+		case c.Status != discovery.Unknown:
 			fmt.Fprintf(w, "     model: %s\n     %s\n", c.ModelID, discovery.TransportLine(c))
 		}
 	}

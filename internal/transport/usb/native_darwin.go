@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"slices"
 	"sort"
 	"time"
@@ -72,3 +73,15 @@ var errNotOpened = errors.New("usb: presence check only")
 func (present) Read([]byte) (int, error)  { return 0, errNotOpened }
 func (present) Write([]byte) (int, error) { return 0, errNotOpened }
 func (present) Close() error              { return nil }
+
+// serialPortsNative asks ioreg (macOS's own registry tool) for the USB devices and their serial ports.
+func serialPortsNative() []SerialPort {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-a").Output()
+	if err != nil {
+		return nil
+	}
+	ps, _ := ioregSerialPorts(b)
+	return ps
+}
