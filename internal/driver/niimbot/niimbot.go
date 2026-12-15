@@ -232,6 +232,8 @@ func printerError(code byte) *driver.Error {
 		e.Code, e.Detail = driver.Busy, "busy"
 	case 0x10, 0x20, 0x21:
 		e.Code, e.Detail = driver.MediaMismatch, "wrong labels for this printer"
+	case 0x14, 0x1D: // WriteRfidFail, RfidTagNotWritten: it counts each label on the roll's tag
+		e.Code, e.Detail = driver.MediaMismatch, "the printer needs a Niimbot roll with an RFID tag (it couldn't count the label on the tag)"
 	}
 	return e
 }

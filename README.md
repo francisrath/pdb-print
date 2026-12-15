@@ -538,8 +538,8 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
 - **Niimbot** (`driver: niimbot`): B1, B21, B21S, B21-PRO, B1-PRO (wide heads; labels across, e.g.
   `niimbot-50x30`), D11, D11S, D110, D11-H, B18 and D101 (narrow heads; labels lengthwise, so a 40×12 mm
   label is `niimbot-12x40`). They advertise `<model>-<serial>`. `darkness` sets the density. Some units
-  refuse rolls without Niimbot's RFID tag; the status shows how many labels the tag says are left, the kind
-  of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer, and the roll's barcode
+  refuse rolls without Niimbot's RFID tag, since they count each label on it (a B21S fails such a job with
+  `MEDIA_MISMATCH`). The status shows how many labels the tag says are left, the kind of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer, and the roll's barcode
   (`roll 03112116`). The tag names no label size, so pdb-print looks the barcode up in its own list of about
   640 barcodes, taken once from Niimbot's catalogue (`codes:` in `niimbot.yaml`; nothing is looked up at
   print time). A roll it knows is used like a reported Brother roll, so `media: auto` is enough and a label

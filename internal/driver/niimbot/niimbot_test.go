@@ -520,6 +520,10 @@ func TestPrintErrors(t *testing.T) {
 		{"battery too low on page start", func(p reply) ([]byte, bool) {
 			return packet(rspError, 0x03), p.cmd == cmdPageStart
 		}, driver.LowBattery},
+		// a B21S with an untagged roll, 2026-12-15: it can't count the label on the roll's tag
+		{"no RFID tag to write", func(p reply) ([]byte, bool) {
+			return packet(rspError, 0x14), p.cmd == cmdPageStart
+		}, driver.MediaMismatch},
 		{"no labels in the status", func(p reply) ([]byte, bool) {
 			return packet(0xB3, 0, 0, 0, 0, 0, 0, 0x02, 0, 0, 0), p.cmd == cmdPrintStatus
 		}, driver.NoMedia},
