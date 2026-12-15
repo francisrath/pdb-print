@@ -57,13 +57,17 @@ models:
 
 # Niimbot die-cut rolls (width across the head × length, mm): common retail sizes and niimblue's presets
 # (MIT, github.com/MultiMote/niimblue). Dots come from the model's dpi; the width is limited to its head.
+# codes: the barcodes on rolls of that size, which the printer reads from the roll's RFID tag (`pdb-print
+# status` shows it) – the tag names no size, so each barcode is listed here as it is met on a real roll.
+# Met so far (B21S, 2026-12): 03112116 = round labels sold as T50×50 Clear Round (about 49 mm across),
+# 03032202 = T40×30 Clear (the tag says transparent).
 media:
   - {id: niimbot-50x30, name: Niimbot 50×30 mm, kind: die_cut, width_mm: 50, length_mm: 30}
   - {id: niimbot-50x20, name: Niimbot 50×20 mm, kind: die_cut, width_mm: 50, length_mm: 20}
-  - {id: niimbot-50x50, name: Niimbot 50×50 mm, kind: die_cut, width_mm: 50, length_mm: 50}
+  - {id: niimbot-50x50, name: Niimbot 50×50 mm, kind: die_cut, width_mm: 50, length_mm: 50, codes: ["03112116"]}
   - {id: niimbot-50x70, name: Niimbot 50×70 mm, kind: die_cut, width_mm: 50, length_mm: 70}
   - {id: niimbot-50x80, name: Niimbot 50×80 mm, kind: die_cut, width_mm: 50, length_mm: 80}
-  - {id: niimbot-40x30, name: Niimbot 40×30 mm, kind: die_cut, width_mm: 40, length_mm: 30}
+  - {id: niimbot-40x30, name: Niimbot 40×30 mm, kind: die_cut, width_mm: 40, length_mm: 30, codes: ["03032202"]}
   - {id: niimbot-40x20, name: Niimbot 40×20 mm, kind: die_cut, width_mm: 40, length_mm: 20}
   - {id: niimbot-30x20, name: Niimbot 30×20 mm, kind: die_cut, width_mm: 30, length_mm: 20}
   - {id: niimbot-30x15, name: Niimbot 30×15 mm, kind: die_cut, width_mm: 30, length_mm: 15}

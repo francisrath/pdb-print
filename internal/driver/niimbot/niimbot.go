@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/francisrath/pdb-print/internal/devicedb"
@@ -236,7 +237,8 @@ func printerError(code byte) *driver.Error {
 }
 
 // Status connects (the printer answers with its protocol level), then reads the heartbeat: cover, labels,
-// battery. The label roll's RFID tag, where the printer reads one, adds how many labels are left.
+// battery. The label roll's RFID tag, where the printer reads one, adds the roll (by its barcode), its label
+// kind and how many labels are left.
 func (n *niimbot) Status(ctx context.Context, t driver.Transport) (*driver.Status, error) {
 	r := &reader{t: t, ctx: ctx}
 	c, err := r.do(step{connectPacket, []byte{answers[cmdConnect]}})
@@ -260,15 +262,9 @@ func (n *niimbot) Status(ctx context.Context, t driver.Transport) (*driver.Statu
 	}
 	st.Via, st.Raw = t.Kind(), fmt.Sprintf("% x", packet(hb.cmd, hb.data...))
 	if st.Code == driver.OK {
-		if tag, err := r.do(ask(cmdRFID, 1)); err == nil {
-			if left, kind, ok := rfid(tag.data); ok {
-				st.MediaType = labelTypes[kind]
-				if st.Detail == "" && left >= 0 {
-					st.Detail = fmt.Sprintf("%d labels left on the roll", left)
-					if st.MediaType != "" {
-						st.Detail += " (" + st.MediaType + ")"
-					}
-				}
+		if a, err := r.do(ask(cmdRFID, 1)); err == nil {
+			if tag, ok := rfid(a.data); ok {
+				n.fromTag(st, tag)
 			}
 		}
 	}
@@ -316,28 +312,70 @@ func (n *niimbot) heartbeat(p reply) *driver.Status {
 	return st
 }
 
-// rfid reads labels left (total − used, or -1 when the tag counts none) and the label kind (0 when it has
-// none) from an RFID answer: uuid(8), barcode and serial (length-prefixed), total, used (u16 each), kind.
+// tag is what a roll's RFID tag says.
+type tag struct {
+	barcode string // the roll's product barcode, e.g. 03112116: the same on every roll of a kind
+	serial  string // this roll's own number
+	left    int    // labels left (total − used), -1 when the tag counts none
+	kind    byte   // label kind (labelTypes), 0 when it has none
+}
+
+// rfid reads an RFID answer: uuid(8), barcode and serial (length-prefixed), total, used (u16 each), kind.
 // ok is false without a tag (a one-byte answer) or for one too short to read.
-func rfid(d []byte) (left int, kind byte, ok bool) {
+func rfid(d []byte) (t tag, ok bool) {
 	i := 8
-	for range 2 {
-		if i >= len(d) {
-			return 0, 0, false
+	var s [2]string
+	for k := range s {
+		if i >= len(d) || i+1+int(d[i]) > len(d) {
+			return tag{}, false
 		}
+		s[k] = string(d[i+1 : i+1+int(d[i])])
 		i += 1 + int(d[i])
 	}
 	if i+4 > len(d) {
-		return 0, 0, false
+		return tag{}, false
 	}
+	t = tag{barcode: s[0], serial: s[1], left: -1}
 	total, used := int(d[i])<<8|int(d[i+1]), int(d[i+2])<<8|int(d[i+3])
 	if i+4 < len(d) {
-		kind = d[i+4]
+		t.kind = d[i+4]
 	}
-	if total == 0 {
-		return -1, kind, true
+	if total > 0 {
+		t.left = max(total-used, 0)
 	}
-	return max(total-used, 0), kind, true
+	return t, true
+}
+
+// fromTag adds what the roll's tag says to a status: the medium its barcode names among the model's (one
+// no medium lists is "unknown", named by the barcode), the label kind, and the labels left with the
+// barcode in the detail.
+func (n *niimbot) fromTag(st *driver.Status, t tag) {
+	st.MediaType = labelTypes[t.kind]
+	if t.barcode != "" {
+		if md, ok := devicedb.Default().MediaByCode(n.model, t.barcode); ok {
+			st.Media = &md
+		} else {
+			st.Media = &devicedb.Media{ID: "unknown", Name: "Niimbot roll " + t.barcode}
+		}
+	}
+	if st.Detail != "" {
+		return
+	}
+	var about []string
+	if st.MediaType != "" {
+		about = append(about, st.MediaType)
+	}
+	if t.barcode != "" {
+		about = append(about, "roll "+t.barcode)
+	}
+	if t.left >= 0 {
+		st.Detail = fmt.Sprintf("%d labels left on the roll", t.left)
+		if len(about) > 0 {
+			st.Detail += " (" + strings.Join(about, ", ") + ")"
+		}
+	} else if t.barcode != "" {
+		st.Detail = strings.Join(about, ", ")
+	}
 }
 
 // Print needs a good status first, sends the job packet by packet (waiting for each answer), waits for the

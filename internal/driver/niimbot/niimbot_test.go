@@ -203,20 +203,23 @@ func TestHeartbeat(t *testing.T) {
 func TestRFID(t *testing.T) {
 	head := cat(make([]byte, 8), []byte{3, 'A', 'B', 'C'}, []byte{2, '1', '2'})
 	for _, tc := range []struct {
-		name       string
-		tag        string // hex, or "" for head + rest
-		rest       []byte
-		left, kind int
-		ok         bool
+		name string
+		tag  string // hex, or "" for head + rest
+		rest []byte
+		want tag
+		ok   bool
 	}{
-		// read from a B21S, 2026-11-23: a white round roll and a "transparent" one
-		{name: "real white", tag: "881d781df6960000083033313132313136105043304643313833303930303036373200b4000f01", left: 165, kind: 1, ok: true},
-		{name: "real transparent", tag: "881d0d306195000008303330333232303210504330464232313331333030303830370" + "0b4002405", left: 144, kind: 5, ok: true},
-		{name: "no kind byte", rest: []byte{0, 200, 0, 50}, left: 150, kind: 0, ok: true},
-		{name: "kind 0", rest: []byte{0, 200, 0, 50, 0}, left: 150, kind: 0, ok: true},
-		{name: "unknown kind", rest: []byte{0, 200, 0, 50, 7}, left: 150, kind: 7, ok: true},
-		{name: "no count, a kind", rest: []byte{0, 0, 0, 0, 3}, left: -1, kind: 3, ok: true},
+		// read from a B21S, 2026-11-23: a round T50×50 roll and a T40×30 clear one
+		{name: "real round", tag: "881d781df6960000083033313132313136105043304643313833303930303036373200b4000f01",
+			want: tag{"03112116", "PC0FC18309000672", 165, 1}, ok: true},
+		{name: "real transparent", tag: "881d0d306195000008303330333232303210504330464232313331333030303830370" + "0b4002405",
+			want: tag{"03032202", "PC0FB21313000807", 144, 5}, ok: true},
+		{name: "no kind byte", rest: []byte{0, 200, 0, 50}, want: tag{"ABC", "12", 150, 0}, ok: true},
+		{name: "kind 0", rest: []byte{0, 200, 0, 50, 0}, want: tag{"ABC", "12", 150, 0}, ok: true},
+		{name: "unknown kind", rest: []byte{0, 200, 0, 50, 7}, want: tag{"ABC", "12", 150, 7}, ok: true},
+		{name: "no count, a kind", rest: []byte{0, 0, 0, 0, 3}, want: tag{"ABC", "12", -1, 3}, ok: true},
 		{name: "truncated", rest: []byte{0, 200}, ok: false},
+		{name: "string past the end", tag: "00000000000000000930", ok: false},
 		{name: "no tag", tag: "00", ok: false},
 	} {
 		d := cat(head, tc.rest)
@@ -226,10 +229,41 @@ func TestRFID(t *testing.T) {
 				t.Fatal(tc.name, err)
 			}
 		}
-		left, kind, ok := rfid(d)
-		if ok != tc.ok || ok && (left != tc.left || int(kind) != tc.kind) {
-			t.Errorf("%s: %d %d %v, want %d %d %v", tc.name, left, kind, ok, tc.left, tc.kind, tc.ok)
+		got, ok := rfid(d)
+		if ok != tc.ok || ok && got != tc.want {
+			t.Errorf("%s: %+v %v, want %+v %v", tc.name, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// The roll's barcode names the loaded medium where the device database lists it; another barcode is an
+// unknown roll named by its barcode, so a print falls back to the configured media.
+func TestMediaFromRFID(t *testing.T) {
+	fast(t)
+	d := newDriver(t, "B21S", "")
+	for _, tc := range []struct {
+		barcode, media, name, detail string
+	}{
+		{"03112116", "niimbot-50x50", "Niimbot 50×50 mm", "165 labels left on the roll (with-gaps, roll 03112116)"},
+		{"03032202", "niimbot-40x30", "Niimbot 40×30 mm", "165 labels left on the roll (with-gaps, roll 03032202)"},
+		{"09999999", "unknown", "Niimbot roll 09999999", "165 labels left on the roll (with-gaps, roll 09999999)"},
+	} {
+		tag := cat(make([]byte, 8), append([]byte{byte(len(tc.barcode))}, tc.barcode...), []byte{1, '1'}, []byte{0, 180, 0, 15, 1})
+		f := &printer{protocol: 3, answer: func(p reply) ([]byte, bool) { return packet(0x1B, tag...), p.cmd == cmdRFID }}
+		st, err := d.Status(context.Background(), f)
+		if err != nil || st.Media == nil || st.Media.ID != tc.media || st.Media.Name != tc.name || st.Detail != tc.detail {
+			t.Errorf("%s: %+v %+v %v", tc.barcode, st, st.Media, err)
+			continue
+		}
+		if tc.media != "unknown" && st.Media.PrintableWidthDots == 0 {
+			t.Errorf("%s: no dots for %s on a B21S", tc.barcode, tc.media)
+		}
+	}
+	// a tag without a barcode names no medium
+	tag := cat(make([]byte, 8), []byte{0}, []byte{1, '1'}, []byte{0, 180, 0, 15, 1})
+	f := &printer{protocol: 3, answer: func(p reply) ([]byte, bool) { return packet(0x1B, tag...), p.cmd == cmdRFID }}
+	if st, err := d.Status(context.Background(), f); err != nil || st.Media != nil || st.Detail != "165 labels left on the roll (with-gaps)" {
+		t.Errorf("no barcode: %+v %v", st, err)
 	}
 }
 
@@ -530,7 +564,7 @@ func TestStatus(t *testing.T) {
 		return nil, false
 	}
 	st, err := newDriver(t, "B21-PRO", "").Status(context.Background(), f)
-	if err != nil || st.Code != driver.OK || st.Detail != "60 labels left on the roll (with-gaps)" || st.Via != "ble" || hb != 4 {
+	if err != nil || st.Code != driver.OK || st.Detail != "60 labels left on the roll (with-gaps, roll A)" || st.Via != "ble" || hb != 4 {
 		t.Fatalf("%+v %v (heartbeat type %d)", st, err, hb)
 	}
 	// a heartbeat in a layout we don't know is no ready printer
@@ -585,13 +619,13 @@ func TestLabelTypeFromRFID(t *testing.T) {
 	}}
 	d := newDriver(t, "B21S", "")
 	st, err := d.Status(context.Background(), f)
-	if err != nil || st.MediaType != "transparent" || st.Detail != "143 labels left on the roll (transparent)" {
+	if err != nil || st.MediaType != "transparent" || st.Detail != "143 labels left on the roll (transparent, roll A)" || st.Media == nil || st.Media.ID != "unknown" {
 		t.Fatalf("%+v %v", st, err)
 	}
 	// a tag with a kind but no count still sets the kind
 	noCount := cat(make([]byte, 8), []byte{1, 'A'}, []byte{1, '1'}, []byte{0, 0, 0, 0, 3})
 	f2 := &printer{protocol: 3, answer: func(p reply) ([]byte, bool) { return packet(0x1B, noCount...), p.cmd == cmdRFID }}
-	if st2, err := d.Status(context.Background(), f2); err != nil || st2.MediaType != "continuous" || st2.Detail != "" {
+	if st2, err := d.Status(context.Background(), f2); err != nil || st2.MediaType != "continuous" || st2.Detail != "continuous, roll A" {
 		t.Errorf("no count: %+v %v", st2, err)
 	}
 	for _, tc := range []struct {

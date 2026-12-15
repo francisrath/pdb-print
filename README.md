@@ -327,7 +327,7 @@ scaled to the head's width.
 
 ### The loaded roll decides the media
 
-For printers that report their roll (Brother QL and P-touch, DYMO LabelWriter 550), swap a 29 mm roll for 12 mm and the next
+For printers that report their roll (Brother QL and P-touch, DYMO LabelWriter 550, Niimbot rolls pdb-print knows), swap a 29 mm roll for 12 mm and the next
 12 mm label prints, with no config change or restart. Each job's label size is checked against the roll:
 continuous tape needs one side of the label to match the tape width (±0.6 mm, any length), die-cut labels
 both sides (width ±0.6 mm, length ±1 mm), turned if needed. A label that doesn't fit is refused, and
@@ -538,8 +538,12 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
 - **Niimbot** (`driver: niimbot`): B1, B21, B21S, B21-PRO, B1-PRO (wide heads; labels across, e.g.
   `niimbot-50x30`), D11, D11S, D110, D11-H, B18 and D101 (narrow heads; labels lengthwise, so a 40×12 mm
   label is `niimbot-12x40`). They advertise `<model>-<serial>`. `darkness` sets the density. Some units
-  refuse rolls without Niimbot's RFID tag; the status shows how many labels the tag says are left and
-  the kind of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer. A B21S also
+  refuse rolls without Niimbot's RFID tag; the status shows how many labels the tag says are left, the kind
+  of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer, and the roll's barcode
+  (`roll 03112116`). The tag names no label size, so pdb-print looks the barcode up in its own list of rolls
+  (`codes:` in `niimbot.yaml`): a roll it knows is used like a reported Brother roll, so `media: auto` is
+  enough and a label of the wrong size is refused. For a roll it doesn't know yet it prints on `media:` and
+  logs the barcode; please report it with the label size (`pdb-print report`) so it can be added. A B21S also
   prints over its USB-C cable, a USB serial port: `transport: {kind: serial, device: /dev/cu.usbmodem…}`
   on macOS (`/dev/ttyACM0` on Linux, `COM3` on Windows). That's the setup we recommend for a B21S that
   stays at a desk: about 4 s a label instead of 12 over Bluetooth, nothing to pair, and with the printer's
@@ -559,7 +563,7 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
   name: Desk B21S
   model: B21S
   transport: {kind: ble, name: B21S-H123456789}
-  media: niimbot-50x30
+  media: niimbot-50x30        # for rolls whose barcode pdb-print doesn't know yet
   darkness: normal            # light | normal | dark
 ```
 

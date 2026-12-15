@@ -414,7 +414,7 @@ Every model with its test status: [printers.md](printers.md).
 | `escpos` | REGO RG-MTP80B, generic 58/80 mm | bt, usb | `DLE EOT`; `GS r 1` after a job; `GS I` 66/67 (maker, model) to identify a USB printer | Epson ESC/POS reference |
 | `dymo` | `lw400`: LabelWriter 400/450 series, 4XL; `lw300`: 330; `lw550`: 550, 550 Turbo, 5XL | usb, serial (330), tcp (550 Turbo, 5XL) | `ESC A` byte, never confirms a finished label; 550: 32-byte `ESC A` with lock, the roll's SKU (NFC tag) and job state, confirms when it saw the job printing and then idle | DYMO LabelWriter 400/450 and 550 Technical References |
 | `cat` | `gb`: GB01–03, GT01, YT01, MX05–MX10 (MX10 tested) | ble | none | public cat-printer write-ups |
-| `niimbot` | `b1`, `b21`, `d11`, `d110`, `v4`: B1, B21, B21S (tested), B18, D11, D110, D101, Pro models | ble, serial (B21S USB) | heartbeat (cover, paper, battery), RFID roll info; print-end confirmation | niimbluelib (MIT), printers.niim.blue (facts only) |
+| `niimbot` | `b1`, `b21`, `d11`, `d110`, `v4`: B1, B21, B21S (tested), B18, D11, D110, D101, Pro models | ble, serial (B21S USB) | heartbeat (cover, paper, battery), RFID roll info (barcode → media via `codes:`, label kind, labels left); print-end confirmation | niimbluelib (MIT), printers.niim.blue (facts only) |
 | `phomemo` | `m02`, `m110`, `d30`: M02/T02, M110–M221, Q30, D30/D35 | ble | paper and cover replies; counts printed pages | MIT/Apache projects; phomemo-tools (GPL) never read |
 
 Not supported: DYMO LabelManager, office printers and the OS

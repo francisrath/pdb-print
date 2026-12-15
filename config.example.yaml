@@ -79,7 +79,7 @@ printers:
   #   name: Desk B21S
   #   model: B21S
   #   transport: {kind: ble, name: B21S-H123456789}
-  #   media: niimbot-50x30
+  #   media: niimbot-50x30      # rolls whose RFID barcode pdb-print knows set the media themselves
   #   darkness: normal          # light | normal | dark (density)
   # Bluetooth Classic ESC/POS printer (RG-MTP80B, ESCPOS-80, ESCPOS-58; 80/58 mm paper). address is the MAC
   # on every OS; channel is optional (Linux: 1 unless set; Windows/macOS look up the SPP service).

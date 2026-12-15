@@ -55,9 +55,9 @@ type Media struct {
 	// AnySize media (receipt paper) have no label size to match: a page that fits across the print
 	// area prints at true size, centred, its long side across when that fits.
 	AnySize bool `yaml:"any_size"`
-	// SKU is another part number a printer may report for this roll (DYMO 550: the NFC tag's SKU, e.g.
-	// S0722400, the EU number of a 99012 roll); the number in a dymo-<number> id matches without it.
-	SKU string `yaml:"sku"`
+	// Codes are what a printer may report to name this roll: a DYMO 550's NFC SKU (S0722400, the EU number
+	// of a 99012 roll; the number in a dymo-<number> id matches without it), a Niimbot roll's RFID barcode.
+	Codes []string `yaml:"codes"`
 }
 
 // PrintableWidthMM is the width of the print area across the media, at the dots per mm the
@@ -409,6 +409,16 @@ func (db *DB) ModelIDs() []string {
 func (db *DB) Media(id string) (Media, bool) {
 	m, ok := db.media[id]
 	return m, ok
+}
+
+// MediaByCode finds the medium among the model's whose codes list code (case ignored).
+func (db *DB) MediaByCode(m *Model, code string) (Media, bool) {
+	for _, md := range db.MediaFor(m) {
+		if slices.ContainsFunc(md.Codes, func(c string) bool { return strings.EqualFold(c, code) }) {
+			return md, true
+		}
+	}
+	return Media{}, false
 }
 
 // MediaFor lists the media a model can print, in the model's order.
