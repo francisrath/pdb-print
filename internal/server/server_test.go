@@ -23,6 +23,7 @@ import (
 
 	"html/template"
 
+	"github.com/francisrath/pdb-print/internal/blecore"
 	"github.com/francisrath/pdb-print/internal/config"
 	"github.com/francisrath/pdb-print/internal/devicedb"
 	"github.com/francisrath/pdb-print/internal/driver"
@@ -1013,5 +1014,16 @@ func TestEnvInstancePairingKey(t *testing.T) {
 	cfg := h.srv.config()
 	if len(cfg.Instances) != 1 || cfg.Instances[0].PairingKey != rotated || cfg.EnvPairingKey != "" {
 		t.Fatalf("after saving: instances %+v, env key %q (%s)", cfg.Instances, cfg.EnvPairingKey, h.flash())
+	}
+}
+
+func TestStatusWait(t *testing.T) {
+	ble := &config.Printer{Transport: config.Transport{Kind: "ble"}}
+	tcp := &config.Printer{Transport: config.Transport{Kind: "tcp"}}
+	if got := statusWait(ble, 5*time.Second); got <= blecore.OpenScan {
+		t.Errorf("ble: %v, want more than the %v search", got, blecore.OpenScan)
+	}
+	if got := statusWait(tcp, 5*time.Second); got != 5*time.Second {
+		t.Errorf("tcp: %v", got)
 	}
 }
