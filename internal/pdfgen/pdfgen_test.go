@@ -147,15 +147,18 @@ func TestTestCardTextSize(t *testing.T) {
 	for _, tc := range []struct {
 		w, h  float64
 		along bool
+		tag   string
 	}{
-		{9.88, 0, true}, {7.06, 0, true}, {4.5, 0, true}, {18.06, 0, true}, {12, 22, true}, {17, 54, true},
-		{29, 0, false}, {62, 0, false}, {54, 17, false}, {102, 152, false},
+		{9.88, 0, true, "1/5"}, {7.06, 0, true, "1/5"}, {4.5, 0, true, "1/5"}, {18.06, 0, true, "1/5"},
+		{12, 22, true, "1/5"}, {17, 54, true, "1/5"}, {12, 18, true, "(((("}, {29, 0, false, "1/5"},
+		{62, 0, false, "1/5"}, {54, 17, false, "1/5"}, {102, 152, false, "1/5"}, {12, 12, false, "1/5"},
+		{8, 8, false, ""},
 	} {
 		h := tc.h
 		if h == 0 { // continuous
-			h = TestCardLength(tc.w, lines, "1/5")
+			h = TestCardLength(tc.w, lines, tc.tag)
 		}
-		pdf := string(TestCardTagged(tc.w, h, lines, "1/5"))
+		pdf := string(TestCardTagged(tc.w, h, lines, tc.tag))
 		if got := strings.Contains(pdf, "q 0 -1 1 0 0 "); got != tc.along {
 			t.Errorf("%vx%v: turned %v, want %v", tc.w, h, got, tc.along)
 		}
@@ -169,7 +172,8 @@ func TestTestCardTextSize(t *testing.T) {
 			if fs < minTextMM {
 				t.Errorf("%vx%v: %q at %.2f mm", tc.w, h, m[4], fs)
 			}
-			if end := x + fs*textWidthEm(m[4]); end > cardW-2.5+0.01 {
+			s := strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`).Replace(m[4])
+			if end := x + fs*textWidthEm(s); end > cardW-2.5+0.01 {
 				t.Errorf("%vx%v: %q ends at %.1f mm", tc.w, h, m[4], end)
 			}
 		}

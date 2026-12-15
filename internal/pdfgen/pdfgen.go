@@ -156,29 +156,41 @@ func drawCard(wMM, hMM float64, lines []string, tag string, along bool) (string,
 	pitch := size * 1.3
 	bottom := 1.3 + 0.21*size // lowest baseline: descenders (0.21 em) stay clear of the border
 	y := hMM - 3 - size
-	x := 3 + size*(1+textWidthEm("TOP")) // where "TOP" ends
-	tagX := 3 + size*5
-	if along {
+	right := wMM - 2.5 // text ends here
+	// TOP, and the tag after it, only where they fit across the card (the arrow always does)
+	x := 3 + size*(1+textWidthEm("TOP")) // where the TOP row's text ends
+	top := x <= right
+	if !top {
+		x = 3 + size*0.8
+	}
+	tagX, tagSize := 3+size*5, size*1.6
+	if along || tagX+tagSize*textWidthEm(tag) > right {
 		tagX = x + size
 	}
-	if tag != "" {
-		x = tagX + size*1.6*textWidthEm(Text(tag))
+	if tag != "" { // shrunk to fit if need be, down to minTextMM; left out below that
+		tagSize = min(tagSize, math.Floor((right-tagX)/max(textWidthEm(tag), 0.001)*100)/100)
+		if tagSize < minTextMM {
+			tag = ""
+		} else {
+			x = tagX + tagSize*textWidthEm(tag)
+		}
 	}
-	right := wMM - 2.5 // text ends here
-	board := 0.0       // side of the checkerboard at the right end (along)
+	board := 0.0 // side of the checkerboard at the right end (along)
 	if along {
 		// between the top ruler's long ticks and the border, at most 6 mm (room for text on die-cut
 		// labels), and clear of TOP and the tag
-		board = math.Floor(min(hMM-3.5-1.5, 6, wMM-3.5-x)/0.5) * 0.5
+		board = max(math.Floor(min(hMM-3.5-1.5, 6, wMM-3.5-x)/0.5)*0.5, 0)
 		right -= board + 1
 	}
 	full := 0
 	if y >= bottom { // else no room for any text (6 mm tape)
 		// "▲ TOP" (drawn arrow: the font is ASCII only) so an upside-down print is obvious
 		fmt.Fprintf(&c, "3 %.2f m %.2f %.2f l %.2f %.2f l h f\n", y, 3+size*0.8, y, 3+size*0.4, y+size*0.75)
-		fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (TOP) Tj ET\n", size, 3+size, y)
+		if top {
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (TOP) Tj ET\n", size, 3+size, y)
+		}
 		if tag != "" {
-			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", size*1.6, tagX, y-size*0.3, Text(tag))
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", tagSize, tagX, y-size*0.3, Text(tag))
 		}
 		if along { // the lines continue on the TOP row
 			x += size
