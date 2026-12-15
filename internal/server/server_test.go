@@ -986,6 +986,18 @@ func TestEnvInstancePairingKey(t *testing.T) {
 		t.Fatalf("signed handoff:\n%s", body)
 	}
 	<-h.jobs
+	// a link printed once, sent again with the signature in capitals: no second print
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	q := url.Values{"src": {h.partdb.URL}, "type": {"part"}, "ids": {"33"}, "profile": {"2"}, "ts": {ts}}
+	q.Set("sig", sign(key, canonical(h.partdb.URL, "part", "33", "2", ts)))
+	if body := h.do("GET", "/v1/handoff?"+q.Encode(), nil).Body.String(); !strings.Contains(body, "Printed ✓") {
+		t.Fatalf("signed handoff:\n%s", body)
+	}
+	<-h.jobs
+	q.Set("sig", strings.ToUpper(q.Get("sig")))
+	if body := h.do("GET", "/v1/handoff?"+q.Encode(), nil).Body.String(); !strings.Contains(body, "already printed") {
+		t.Errorf("replay with an upper-case signature:\n%s", body)
+	}
 
 	h.post("/instance/rotate-key", nil)
 	rotated := h.srv.config().EnvPairingKey

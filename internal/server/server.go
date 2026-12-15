@@ -1177,7 +1177,8 @@ func (s *Server) checkSignature(key, msg, ts, sig string) string {
 	if sig == "" || key == "" {
 		return "This request is not signed by your bookmarklet or Part-DB print button."
 	}
-	if !hmac.Equal([]byte(sign(key, msg)), []byte(strings.ToLower(sig))) {
+	sig = strings.ToLower(sig) // one signature, one print: hex case doesn't make it a new link
+	if !hmac.Equal([]byte(sign(key, msg)), []byte(sig)) {
 		return "The signature doesn't match: after a key rotation, drag the bookmarklets again or reconnect Part-DB's print button."
 	}
 	t, err := strconv.ParseInt(ts, 10, 64)
