@@ -605,3 +605,18 @@ func TestLinkSerial(t *testing.T) {
 		})
 	}
 }
+
+func TestOtherPorts(t *testing.T) {
+	found := []Candidate{
+		{Kind: "serial", Device: "/dev/cu.usbmodem1142201"},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1B", BTName: "RG-MTP80B"},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1C", BTName: "My Printer"},
+		{Kind: "ble", BLEName: "B21S-G308080818"},
+	}
+	ports := []string{"/dev/cu.usbmodem1142201", "/dev/cu.RG-MTP80B", "/dev/cu.My-Printer", "/dev/cu.B21S-G308080818", "/dev/cu.usbserial-A10"}
+	got := OtherPorts(found, ports)
+	want := []string{"/dev/cu.B21S-G308080818", "/dev/cu.usbserial-A10"}
+	if !slices.Equal(got, want) {
+		t.Errorf("OtherPorts = %q, want %q", got, want)
+	}
+}

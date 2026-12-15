@@ -956,9 +956,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 	if bleNote != "" {
 		fmt.Fprintln(w, "\n"+bleNote)
 	}
-	ports := slices.DeleteFunc(serial.Ports(), func(p string) bool { // those a printer above is on
-		return slices.ContainsFunc(found, func(c discovery.Candidate) bool { return c.Kind == "serial" && c.Device == p })
-	})
+	ports := discovery.OtherPorts(found, serial.Ports())
 	if len(ports) > 0 && !*noUSB {
 		printSerialPorts(w, ports)
 	}

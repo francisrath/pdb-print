@@ -96,6 +96,23 @@ func USB(db *devicedb.DB, sysfs string) ([]Candidate, error) {
 	return out, nil
 }
 
+// OtherPorts drops from ports (serial.Ports()) the ones a printer in found is on: a serial candidate's
+// device, and on macOS the port it makes for a paired Bluetooth Classic printer, /dev/cu.<name> with
+// spaces as dashes, so the bt entry isn't listed again as an unknown port.
+func OtherPorts(found []Candidate, ports []string) []string {
+	return slices.DeleteFunc(ports, func(p string) bool {
+		return slices.ContainsFunc(found, func(c Candidate) bool {
+			switch c.Kind {
+			case "serial":
+				return c.Device == p
+			case "bt":
+				return c.BTName != "" && p == "/dev/cu."+strings.ReplaceAll(c.BTName, " ", "-")
+			}
+			return false
+		})
+	})
+}
+
 // LinkSerial joins USB printers to their USB serial ports (ports: usb.SerialPorts()). A printer that prints
 // over its serial port (devicedb transports serial, not usb; a Niimbot B21S, whose USB printer interface
 // isn't used) becomes one serial candidate on that port, also when the system listed no printer interface
