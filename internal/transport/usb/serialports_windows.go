@@ -12,7 +12,8 @@ import (
 var comportGUID = windows.GUID{Data1: 0x86e0d1e0, Data2: 0x8089, Data3: 0x11d0, Data4: [8]byte{0x9c, 0xe4, 0x08, 0x00, 0x3e, 0x30, 0x1f, 0x73}}
 
 // serialPortsNative lists the COM ports of USB devices: the port's device key holds its PortName, its
-// instance ID (or, for a function of a composite device, its parent's) the USB id and serial.
+// instance ID (or, for a function of a composite device or a vendor bus driver's port, its parent's) the
+// USB id and serial.
 func serialPortsNative() []SerialPort {
 	set, err := windows.SetupDiGetClassDevsEx(&comportGUID, "", 0, windows.DIGCF_PRESENT|windows.DIGCF_DEVICEINTERFACE, 0, "")
 	if err != nil {
@@ -34,7 +35,7 @@ func serialPortsNative() []SerialPort {
 		}
 		parent, _ := windows.SetupDiGetDeviceProperty(set, info, &devpkeyParent)
 		parentID, _ := parent.(string)
-		usbID, serial := usbIDSerial(id, parentID)
+		usbID, serial := portUSBIDSerial(id, parentID)
 		if usbID == "" {
 			continue // not a USB device (a built-in port, Bluetooth's virtual ports)
 		}
