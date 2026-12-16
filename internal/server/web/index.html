@@ -66,7 +66,7 @@
         <td>{{.Model}}</td>
         <td>{{with .Transport}}{{if eq .Kind "usb"}}{{or .Device .USBID}}{{else if eq .Kind "serial"}}{{.Device}}{{else if or (eq .Kind "ble") (eq .Kind "bt")}}Bluetooth {{or .Address .Name}}{{else}}{{.Host}}:{{.Port}}{{end}}{{end}}</td>
         <td>{{if and .Media (ne .Media "auto")}}{{.Media}} <span class="muted">(fallback)</span>{{else}}<span class="muted">auto</span>{{end}}</td>
-        <td data-status="{{.ID}}" class="muted">…</td>
+        <td data-status="{{.ID}}" class="muted">{{if eq .Transport.Kind "ble" "bt"}}Searching over Bluetooth…{{else}}Checking…{{end}}</td>
         <td class="actions">
           <form method="post" action="/printers/{{.ID}}/test"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Test print</button></form>
           <form method="post" action="/printers/{{.ID}}/delete" data-confirm="Remove printer {{.ID}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Remove</button></form>

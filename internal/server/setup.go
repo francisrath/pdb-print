@@ -612,7 +612,7 @@ func (s *Server) setupPrint(ctx context.Context, d *Draft, src printing.Source) 
 		if p.Transport.Kind == "usb" { // on macOS the helper waits up to 15 s (+5 s) for macOS's own print queue
 			wait = 25 * time.Second
 		}
-		sctx, cancel := context.WithTimeout(ctx, wait)
+		sctx, cancel := context.WithTimeout(ctx, statusWait(p, wait))
 		st, err := s.Svc.Status(sctx, p)
 		cancel()
 		switch {

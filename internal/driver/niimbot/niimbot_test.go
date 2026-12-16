@@ -259,6 +259,17 @@ func TestMediaFromRFID(t *testing.T) {
 			t.Errorf("%s: no dots for %s on a B21S", tc.barcode, tc.media)
 		}
 	}
+	// a battery warning keeps the barcode
+	low := cat(make([]byte, 8), []byte{8}, []byte("03112116"), []byte{1, '1'}, []byte{0, 180, 0, 15, 1})
+	fl := &printer{protocol: 3, answer: func(p reply) ([]byte, bool) {
+		if p.cmd == cmdHeartbeat {
+			return packet(rspHeartbeatV4, 0, 0, 1, 30, 0, 0, 1, 0, 0), true
+		}
+		return packet(0x1B, low...), p.cmd == cmdRFID
+	}}
+	if st, err := d.Status(context.Background(), fl); err != nil || st.Detail != "battery low; roll 03112116" || st.Media == nil || st.Media.ID != "niimbot-50x50" {
+		t.Errorf("battery low: %+v %v", st, err)
+	}
 	// a tag without a barcode names no medium
 	tag := cat(make([]byte, 8), []byte{0}, []byte{1, '1'}, []byte{0, 180, 0, 15, 1})
 	f := &printer{protocol: 3, answer: func(p reply) ([]byte, bool) { return packet(0x1B, tag...), p.cmd == cmdRFID }}

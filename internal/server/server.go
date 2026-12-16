@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/francisrath/pdb-print/assets"
+	"github.com/francisrath/pdb-print/internal/blecore"
 	"github.com/francisrath/pdb-print/internal/config"
 	"github.com/francisrath/pdb-print/internal/devicedb"
 	"github.com/francisrath/pdb-print/internal/discovery"
@@ -869,13 +870,22 @@ func (s *Server) calibratePrinter(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, fmt.Sprintf("Offset of %s saved (x %+.1f, y %+.1f mm); calibration label %s", id, off.X, off.Y, resultText(res)), err)
 }
 
+// statusWait is how long a status read from the UI may take: wait, or for a BLE printer long enough to
+// search for it (blecore.OpenScan; some advertise rarely), connect and ask.
+func statusWait(p *config.Printer, wait time.Duration) time.Duration {
+	if p.Transport.Kind == "ble" {
+		return max(wait, blecore.OpenScan+15*time.Second)
+	}
+	return wait
+}
+
 func (s *Server) printerStatus(w http.ResponseWriter, r *http.Request) {
 	p, err := s.printer(r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), statusWait(p, 5*time.Second))
 	defer cancel()
 	st, err := s.Svc.Status(ctx, p)
 	switch {
