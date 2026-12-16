@@ -53,8 +53,10 @@ func TestCard(model, version string) Source { return TestCardTagged(model, versi
 // TestCardTagged is TestCard with a tag ("1/5") printed large, for numbered test runs.
 func TestCardTagged(model, version, tag string) Source {
 	return func(m *devicedb.Media) ([]byte, error) {
-		w, h, pw, ph := printArea(m, 40) // continuous: any length will do
 		lines := []string{"pdb-print test", model, m.ID, fmt.Sprintf("%d dots", m.PrintableWidthDots), version}
+		_, _, pw, _ := printArea(m, 0)
+		// continuous: as long as the card needs (narrow tape runs its text along the label)
+		w, h, pw, ph := printArea(m, pdfgen.TestCardLength(pw, lines, tag))
 		if pw < w || ph < h { // the card on the print area, the unprintable edges left clear
 			return pdfgen.TestCardOn(w, h, pw, ph, lines, tag), nil
 		}

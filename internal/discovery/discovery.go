@@ -35,7 +35,7 @@ const (
 )
 
 type Candidate struct {
-	Kind      string            `json:"kind"` // usb | tcp | ble | bt
+	Kind      string            `json:"kind"` // usb | serial | tcp | ble | bt
 	Device    string            `json:"device,omitempty"`
 	Host      string            `json:"host,omitempty"`
 	Port      int               `json:"port,omitempty"`
@@ -49,6 +49,7 @@ type Candidate struct {
 	Model     *devicedb.Model   `json:"-"`
 	ModelID   string            `json:"model,omitempty"`
 	Status    string            `json:"status"`
+	Note      string            `json:"note,omitempty"` // instead of a transport line, when there is none to give
 }
 
 // Name is how to show the printer: its model, else what it says about itself (IEEE 1284, or the
@@ -95,6 +96,72 @@ func USB(db *devicedb.DB, sysfs string) ([]Candidate, error) {
 	return out, nil
 }
 
+// PreferWired drops from radio (Bluetooth candidates) a printer that wired (USB and serial candidates)
+// also lists: one whose advertised name is that USB device's serial number. A Niimbot B21S keeps
+// advertising while on USB, under its serial number; USB needs no search, so that entry is kept.
+func PreferWired(wired, radio []Candidate) []Candidate {
+	return slices.DeleteFunc(radio, func(r Candidate) bool {
+		name := cmp.Or(r.BLEName, r.BTName)
+		return name != "" && slices.ContainsFunc(wired, func(w Candidate) bool {
+			return (w.Kind == "usb" || w.Kind == "serial") && w.Serial != "" && strings.EqualFold(w.Serial, name)
+		})
+	})
+}
+
+// OtherPorts drops from ports (serial.Ports()) the ones a printer in found is on: a serial candidate's
+// device, and on macOS the port it makes for a paired Bluetooth Classic printer, /dev/cu.<name> with
+// spaces as dashes, so the bt entry isn't listed again as an unknown port. An unknown
+// bt printer keeps its port: that line is the only config hint it gets.
+func OtherPorts(found []Candidate, ports []string) []string {
+	return slices.DeleteFunc(ports, func(p string) bool {
+		return slices.ContainsFunc(found, func(c Candidate) bool {
+			switch c.Kind {
+			case "serial":
+				return c.Device == p
+			case "bt":
+				return c.Status != Unknown && c.BTName != "" && p == "/dev/cu."+strings.ReplaceAll(c.BTName, " ", "-")
+			}
+			return false
+		})
+	})
+}
+
+// LinkSerial joins USB printers to their USB serial ports (ports: usb.SerialPorts()). A printer that prints
+// over its serial port (devicedb transports serial, not usb; a Niimbot B21S, whose USB printer interface
+// isn't used) becomes one serial candidate on that port, also when the system listed no printer interface
+// for it; without its port it stays a usb candidate with a note. rest are the ports no printer claimed.
+func LinkSerial(db *devicedb.DB, cs []Candidate, ports []usb.SerialPort) (out []Candidate, rest []usb.SerialPort) {
+	same := func(c Candidate, p usb.SerialPort) bool {
+		return c.USBID == p.USBID && (c.Serial == "" || p.Serial == "" || c.Serial == p.Serial)
+	}
+	var linked []Candidate
+	for _, p := range ports {
+		m := byUSB(db, p.USBID, "")
+		if m == nil || !slices.Contains(m.Transports, "serial") {
+			rest = append(rest, p)
+			continue
+		}
+		c := Candidate{Kind: "serial", Device: p.Device, USBID: p.USBID, Serial: p.Serial}
+		c.setModel(m)
+		linked = append(linked, c)
+	}
+	for _, c := range cs {
+		if c.Kind != "usb" || c.Model == nil || slices.Contains(c.Model.Transports, "usb") {
+			out = append(out, c)
+			continue
+		}
+		if slices.ContainsFunc(ports, func(p usb.SerialPort) bool {
+			return same(c, p) && slices.ContainsFunc(linked, func(l Candidate) bool { return l.Device == p.Device })
+		}) {
+			continue // listed as its serial port
+		}
+		c.Status = NoDriver
+		c.Note = "prints over its USB serial port, which wasn't found: check the cable, then set transport: {kind: serial, device: …}"
+		out = append(out, c)
+	}
+	return append(out, linked...), rest
+}
+
 func byUSB(db *devicedb.DB, usbID, mdl string) *devicedb.Model {
 	var byMDL *devicedb.Model
 	for _, id := range db.ModelIDs() {
@@ -114,7 +181,7 @@ func byUSB(db *devicedb.DB, usbID, mdl string) *devicedb.Model {
 
 // Options for Network and Bluetooth. Network's zero values: the host's LAN subnets (LocalSubnets), port
 // 9100, 1 s per connect, 256 at a time (a /24 in about a second), 30 s in all, real TCP and SNMP (community public). BLE and BT
-// use only Timeout (0 = 8 s) and ScanBLE / ScanBT.
+// use only Timeout (0 = BLEScan for LE, 8 s for Classic) and ScanBLE / ScanBT.
 type Options struct {
 	Subnets     []netip.Prefix // IPv4, at most /22 each (1024 addresses)
 	Timeout     time.Duration  // the whole scan (BLE: how long to listen)
@@ -224,12 +291,16 @@ func bySNMP(db *devicedb.DB, descr string) *devicedb.Model {
 	return nil
 }
 
-// BLE lists Bluetooth LE printers from a passive scan of o.Timeout (0 = 8 s): devices whose advertised
+// BLEScan is how long discovery listens for Bluetooth LE printers by default. A Niimbot B21S
+// advertises only now and then: an 8 s scan missed it about one time in three.
+const BLEScan = 20 * time.Second
+
+// BLE lists Bluetooth LE printers from a passive scan of o.Timeout (0 = BLEScan): devices whose advertised
 // name matches a model, and unknown ones advertising the cat printers' service ae30. Without a usable
 // adapter the error wraps blecore.ErrNoBluetooth (see BLENote).
 func BLE(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, error) {
 	if o.Timeout == 0 {
-		o.Timeout = 8 * time.Second
+		o.Timeout = BLEScan
 	}
 	if o.ScanBLE == nil {
 		o.ScanBLE = ble.Scan
@@ -262,6 +333,12 @@ func isCatService(u string) bool {
 // bit or the serial port (SPP, Linux only). Phones, headphones and the like are dropped. Without a usable
 // adapter the error wraps blecore.ErrNoBluetooth.
 func BT(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, error) {
+	cs, _, err := classicScan(ctx, db, o)
+	return cs, err
+}
+
+// classicScan is BT, plus every Classic device the scan saw.
+func classicScan(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, []bt.Device, error) {
 	if o.Timeout == 0 {
 		o.Timeout = 8 * time.Second
 	}
@@ -270,7 +347,7 @@ func BT(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, error) {
 	}
 	devs, err := o.ScanBT(ctx, o.Timeout)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []Candidate
 	for _, d := range devs {
@@ -279,25 +356,36 @@ func BT(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, error) {
 		if m == nil && !(imaging && (d.Class&0x80 != 0 || d.SPP)) {
 			continue
 		}
+		if le, _ := db.ModelByBLEName(d.Name); m == nil && le != nil && !slices.Contains(le.Transports, "bt") {
+			continue // the Classic side of a printer we use over LE (a Niimbot B21S answers both): listed as ble
+		}
 		c := Candidate{Kind: "bt", Address: d.Address, BTName: d.Name}
 		c.setModel(m)
 		out = append(out, c)
 	}
-	return out, nil
+	return out, devs, nil
 }
 
 // Bluetooth runs BLE and BT at once, in one scan window. A scan that fails is a note, not an error: note
 // says which printers weren't searched and why ("" = all were), err has the scans' errors for a report.
+//
+// While both run, BlueZ searches LE and Classic together and the LE scan also reports Classic devices:
+// a Niimbot B21S showed up twice, at its LE address and at its Classic one. A BLE entry at the address of a
+// Classic device BlueZ hasn't seen over LE is dropped.
 func Bluetooth(ctx context.Context, db *devicedb.DB, o Options) (cs []Candidate, note string, err error) {
 	var classic []Candidate
+	var devs []bt.Device
 	var classicErr error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		classic, classicErr = BT(ctx, db, o)
+		classic, devs, classicErr = classicScan(ctx, db, o)
 	}()
 	cs, bleErr := BLE(ctx, db, o)
 	<-done
+	cs = slices.DeleteFunc(cs, func(c Candidate) bool {
+		return slices.ContainsFunc(devs, func(d bt.Device) bool { return !d.LE && strings.EqualFold(d.Address, c.Address) })
+	})
 	return append(cs, classic...), notes(bleErr, classicErr), errors.Join(bleErr, classicErr)
 }
 
@@ -408,6 +496,9 @@ func TransportLine(c Candidate) string {
 	}
 	if c.Kind == "bt" {
 		return fmt.Sprintf("transport: {kind: bt, name: %q, address: %q}", c.BTName, c.Address)
+	}
+	if c.Kind == "serial" {
+		return fmt.Sprintf("transport: {kind: serial, device: %q}", c.Device)
 	}
 	if c.Kind == "usb" {
 		if c.Serial != "" {

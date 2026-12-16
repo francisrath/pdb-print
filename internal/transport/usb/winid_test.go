@@ -18,6 +18,21 @@ func TestUSBIDSerial(t *testing.T) {
 	}
 }
 
+func TestPortUSBIDSerial(t *testing.T) {
+	for _, c := range []struct{ name, id, parent, usbID, serial string }{
+		{"CDC function of a composite device", `USB\VID_3513&PID_0002&MI_00\7&3B12720D&0&0000`, `USB\VID_3513&PID_0002\S1`, "3513:0002", "S1"},
+		{"FTDI bus driver", `FTDIBUS\VID_0403+PID_6001+A123\0000`, `USB\VID_0403&PID_6001\A123`, "0403:6001", "A123"},
+		{"built-in port", `ACPI\PNP0501\1`, `ACPI\PNP0A08\0`, "", ""},
+		{"Bluetooth virtual port under a USB radio", `BTHENUM\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\7&1&0&000000000000_00000000`, `USB\VID_8087&PID_0026\5&1&0&10`, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if id, s := portUSBIDSerial(c.id, c.parent); id != c.usbID || s != c.serial {
+				t.Errorf("got %q %q, want %q %q", id, s, c.usbID, c.serial)
+			}
+		})
+	}
+}
+
 func TestParse1284Reply(t *testing.T) {
 	for in, want := range map[string]string{
 		"\x8d\x8dMFG:Brother;MDL:QL-810W;\x00": "MFG:Brother;MDL:QL-810W;",
