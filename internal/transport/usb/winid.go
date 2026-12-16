@@ -26,6 +26,16 @@ func usbIDSerial(instanceID, parentID string) (usbID, serial string) {
 	return usbID, serial
 }
 
+// portUSBIDSerial is usbIDSerial for a COM port, which may also be a vendor bus driver's child of the USB
+// device (FTDIBUS\VID_0403+PID_6001+A123\0000): then the USB id and serial are its parent's. Other
+// ports with a USB parent (Bluetooth's virtual COM ports under the radio) aren't that device's.
+func portUSBIDSerial(instanceID, parentID string) (usbID, serial string) {
+	if usbID, serial = usbIDSerial(instanceID, parentID); usbID == "" && strings.HasPrefix(strings.ToUpper(instanceID), `FTDIBUS\`) {
+		usbID, serial = usbIDSerial(parentID, "")
+	}
+	return usbID, serial
+}
+
 // parse1284Reply returns the device ID from an IOCTL_USBPRINT_GET_1284_ID reply. The reply starts
 // with two length bytes, which printers fill inconsistently (a QL-810W sends 8d 8d for 141 bytes),
 // so they are skipped rather than trusted.

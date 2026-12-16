@@ -25,6 +25,7 @@ import (
 	"github.com/francisrath/pdb-print/internal/partdb"
 	"github.com/francisrath/pdb-print/internal/printing"
 	"github.com/francisrath/pdb-print/internal/report"
+	usbports "github.com/francisrath/pdb-print/internal/transport/usb"
 )
 
 // Draft is a wizard session's setup until the printer is named and saved.
@@ -232,7 +233,7 @@ func partDBError(err error) string {
 // --- step 2: printer
 
 // scanWait is how long the printer page waits for a search before it shows "Searching…" and reloads
-// itself until the search is done (most searches take a few seconds: Bluetooth listens for 8 s).
+// itself until the search is done (Bluetooth listens for discovery.BLEScan).
 const scanWait = 700 * time.Millisecond
 
 func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +267,7 @@ func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
 	var rows []row
 	for i, c := range d.Candidates {
 		cur := d.Printer.Model != "" && c.ModelID == d.Printer.Model &&
-			((c.Kind == "tcp" && d.Printer.Transport.Host == c.Host) || (d.Printer.Transport.Address != "" && btSame(d.Printer.Transport, c)) || (c.Kind == "usb" && d.Printer.Transport.Kind == "usb" && d.Printer.Transport.USBID == c.USBID && d.Printer.Transport.Serial == c.Serial && (c.USBID != "" || d.Printer.Transport.Device == c.Device)))
+			((c.Kind == "tcp" && d.Printer.Transport.Host == c.Host) || (d.Printer.Transport.Address != "" && btSame(d.Printer.Transport, c)) || (c.Kind == "serial" && d.Printer.Transport.Kind == "serial" && d.Printer.Transport.Device == c.Device) || (c.Kind == "usb" && d.Printer.Transport.Kind == "usb" && d.Printer.Transport.USBID == c.USBID && d.Printer.Transport.Serial == c.Serial && (c.USBID != "" || d.Printer.Transport.Device == c.Device)))
 		rows = append(rows, row{Index: i, C: c, Supported: c.Status == discovery.Supported, Identifiable: identifiable(c), Where: where(c), Existing: s.existing(c), Current: cur, Name: c.Name()})
 	}
 	s.setupPage(w, r, "setup-printer", 2, map[string]any{"Rows": rows})
@@ -332,6 +333,8 @@ func where(c discovery.Candidate) string {
 	switch {
 	case c.Kind == "usb":
 		return "USB"
+	case c.Kind == "serial":
+		return "USB serial port " + c.Device
 	case config.Bluetooth(c.Kind):
 		return "Bluetooth " + c.Address
 	}
@@ -342,7 +345,7 @@ func where(c discovery.Candidate) string {
 func (s *Server) existing(c discovery.Candidate) string {
 	for _, p := range s.config().Printers {
 		t := p.Transport
-		if (c.Kind == "tcp" && t.Kind == "tcp" && t.Host == c.Host) || btSame(t, c) ||
+		if (c.Kind == "tcp" && t.Kind == "tcp" && t.Host == c.Host) || btSame(t, c) || (c.Kind == "serial" && t.Kind == "serial" && t.Device == c.Device) ||
 			(c.Kind == "usb" && t.Kind == "usb" && ((t.USBID != "" && t.USBID == c.USBID && t.Serial == c.Serial) || (t.Device != "" && t.Device == c.Device))) {
 			return cmp.Or(p.Name, p.ID)
 		}
@@ -399,9 +402,10 @@ func (s *Server) discover(ctx context.Context, ip string) (cs []discovery.Candid
 		bt, note, _ = discovery.Bluetooth(ctx, db, discovery.Options{})
 	}()
 	usb, _ := discovery.USB(db, "") // no USB support here (or no pdb-print-usb on macOS): no USB printers, not an error here
+	usb, _ = discovery.LinkSerial(db, usb, usbports.SerialPorts())
 	lan, err := discovery.Network(ctx, db, discovery.Options{Timeout: 15 * time.Second})
 	<-btDone
-	return append(append(usb, lan...), bt...), note, err
+	return append(append(usb, lan...), discovery.PreferWired(usb, bt)...), note, err
 }
 
 func (s *Server) setupPrinterPost(w http.ResponseWriter, r *http.Request) {
@@ -419,6 +423,8 @@ func (s *Server) setupPrinterPost(w http.ResponseWriter, r *http.Request) {
 		p.Transport = config.Transport{Kind: "tcp", Host: c.Host, Port: c.Port}
 	case config.Bluetooth(c.Kind):
 		p.Transport = config.Transport{Kind: c.Kind, Address: c.Address, Name: cmp.Or(c.BLEName, c.BTName)}
+	case c.Kind == "serial":
+		p.Transport = config.Transport{Kind: "serial", Device: c.Device}
 	case c.USBID != "":
 		p.Transport = config.Transport{Kind: "usb", USBID: c.USBID, Serial: c.Serial}
 	default:

@@ -22,3 +22,5 @@ const FoundIsPresent = false
 
 // OpenDevice opens a device path read/write.
 func OpenDevice(device string) (io.ReadWriteCloser, error) { return os.OpenFile(device, os.O_RDWR, 0) }
+
+func serialPortsNative() []SerialPort { return nil }
