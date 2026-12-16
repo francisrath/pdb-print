@@ -574,7 +574,7 @@ func (s *Server) saveInstance(w http.ResponseWriter, r *http.Request) {
 		probe.Token = token
 		tok, err := partdb.FromInstance(&probe).TokenInfo(ctx)
 		if err != nil {
-			return nil, err
+			return nil, errors.New(partDBError(err))
 		}
 		if tok.Level > 1 {
 			warn = " (this token can do more than needed: a Read-Only token is enough)"
@@ -587,7 +587,11 @@ func (s *Server) saveInstance(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.instanceSaved(id)
 	}
-	s.redirect(w, r, "Connected to Part-DB"+warn, err)
+	if err != nil {
+		s.redirect(w, r, "Not connected to Part-DB", err)
+		return
+	}
+	s.redirect(w, r, "Connected to Part-DB"+warn, nil)
 }
 
 // connectURL is the link that connects Part-DB's Print button (Part-DB#1626) in this browser to
