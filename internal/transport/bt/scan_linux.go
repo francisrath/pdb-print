@@ -86,13 +86,29 @@ func classicDevices(objs bluezObjects) []Device {
 		if name == "" {
 			name, _ = props["Alias"].Value().(string)
 		}
+		le := seenOverLE(props)
 		if i := slices.IndexFunc(devs, func(d Device) bool { return strings.EqualFold(d.Address, addr) }); i >= 0 {
 			devs[i].SPP = devs[i].SPP || spp
 			devs[i].Class = cmp.Or(devs[i].Class, class)
+			devs[i].LE = devs[i].LE || le
 			continue
 		}
-		devs = append(devs, Device{Name: name, Address: addr, Class: class, SPP: spp})
+		devs = append(devs, Device{Name: name, Address: addr, Class: class, SPP: spp, LE: le})
 	}
 	slices.SortFunc(devs, func(x, y Device) int { return cmp.Compare(x.Address, y.Address) })
 	return devs
+}
+
+// seenOverLE: a random address, or data only an LE advert carries (BlueZ sets AdvertisingFlags,
+// ManufacturerData and ServiceData from adverts; an inquiry fills none of them).
+func seenOverLE(props map[string]dbus.Variant) bool {
+	if t, _ := props["AddressType"].Value().(string); t == "random" {
+		return true
+	}
+	for _, k := range []string{"AdvertisingFlags", "ManufacturerData", "ServiceData"} {
+		if _, ok := props[k]; ok {
+			return true
+		}
+	}
+	return false
 }
