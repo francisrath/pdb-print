@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1237,5 +1238,25 @@ func TestPrinterSearchInBackground(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("%d searches, want 1", n)
+	}
+}
+
+func TestPartDBErrorText(t *testing.T) {
+	dns := &url.Error{Op: "Get", URL: "https://partdb.invalid/api/tokens/current",
+		Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "partdb.invalid", IsNotFound: true}}}
+	refused := &url.Error{Op: "Get", URL: "https://192.0.2.1/api", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+	other := errors.New("unexpected HTTP 500 from the print agent API")
+	for _, c := range []struct {
+		name, got, want string
+	}{
+		{"partdb dns", partDBError(dns), "Couldn't find partdb.invalid. Check the address, and that it opens in a browser on this computer."},
+		{"partdb refused", partDBError(refused), "Couldn't reach Part-DB at that address. Check it opens in a browser on this computer."},
+		{"api dns", apiCheckError(dns), "Part-DB couldn't be reached just now, so it isn't known whether it can send print jobs to a print server."},
+		{"api other", apiCheckError(other), "Couldn't check whether this Part-DB can send print jobs to a print server: unexpected HTTP 500 from the print agent API."},
+		{"api none", apiCheckError(nil), ""},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, c.got, c.want)
+		}
 	}
 }

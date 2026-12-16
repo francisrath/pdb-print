@@ -203,7 +203,7 @@ func TestGuard(t *testing.T) {
 func TestSetupRouteAndHandoff(t *testing.T) {
 	h := newHarness(t)
 
-	if w := h.post("/instance", url.Values{"base_url": {h.partdb.URL + "/"}, "token": {"tcp_wrong"}}); w.Code != http.StatusSeeOther || !strings.Contains(h.flash(), "401") {
+	if w := h.post("/instance", url.Values{"base_url": {h.partdb.URL + "/"}, "token": {"tcp_wrong"}}); w.Code != http.StatusSeeOther || !strings.Contains(h.flash(), "didn't accept the token") {
 		t.Fatalf("bad token accepted: %d %q", w.Code, h.flash())
 	}
 	h.post("/instance", url.Values{"base_url": {h.partdb.URL}, "token": {"tcp_test"}})

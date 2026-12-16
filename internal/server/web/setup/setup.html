@@ -51,8 +51,7 @@ in Part-DB, click your user name (top right) → User settings → API tokens, a
 {{define "setup-printer"}}{{template "setup-top" .}}
 <h2>Which printer do you want to use?</h2>
 {{range .D.Notes}}<p class="flash">{{.}}</p>{{end}}
-{{with .D.APIErr}}<p class="flash err">Couldn't check whether this Part-DB can send print jobs to a print server ({{.}}).
-You can still set up the printer.</p>{{end}}
+{{with .D.APIErr}}<p class="flash">{{.}} You can still set up the printer.</p>{{end}}
 {{if .Searching}}
 <p class="searching busy" role="status" aria-busy="true">Searching for printers on USB, the network and Bluetooth… This takes a few seconds.</p>
 <div class="nav"><a class="button secondary" href="/setup/partdb?edit=1">Back</a></div>

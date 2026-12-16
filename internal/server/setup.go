@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -144,7 +146,7 @@ func (s *Server) setupPartDB(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			ok, err := partdb.FromInstance(cur).HasAgentAPI(ctx)
 			cancel()
-			d.NoAgentAPI, d.APIErr, d.APIChecked = err == nil && !ok, errText(err), true
+			d.NoAgentAPI, d.APIErr, d.APIChecked = err == nil && !ok, apiCheckError(err), true
 		}
 		http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 		return
@@ -182,7 +184,7 @@ func (s *Server) setupPartDBPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api, apiErr := c.HasAgentAPI(ctx)
-	d.Instance, d.NoAgentAPI, d.APIErr, d.APIChecked = &in, apiErr == nil && !api, errText(apiErr), true
+	d.Instance, d.NoAgentAPI, d.APIErr, d.APIChecked = &in, apiErr == nil && !api, apiCheckError(apiErr), true
 	d.Notes = []string{fmt.Sprintf("Connected to Part-DB as %s.", tok.User.Name)}
 	if tok.Level > 1 {
 		d.Notes = append(d.Notes, "This token can change data in Part-DB; a read-only token is enough. You can carry on, or create a read-only one and come back.")
@@ -190,11 +192,22 @@ func (s *Server) setupPartDBPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 }
 
-func errText(err error) string {
-	if err == nil {
+// apiCheckError says why the wizard couldn't tell whether Part-DB can send print jobs, "" for none.
+func apiCheckError(err error) string {
+	switch {
+	case err == nil:
 		return ""
+	case unreachable(err):
+		return "Part-DB couldn't be reached just now, so it isn't known whether it can send print jobs to a print server."
 	}
-	return err.Error()
+	return "Couldn't check whether this Part-DB can send print jobs to a print server: " + err.Error() + "."
+}
+
+// unreachable: err is a failed lookup, a refused connection or a timeout, not an answer from Part-DB.
+func unreachable(err error) bool {
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || errors.As(err, &op) || errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err)
 }
 
 // partDBError says in plain words why Part-DB couldn't be reached.
@@ -205,8 +218,13 @@ func partDBError(err error) string {
 		return "This address starts with http://, so the token would travel unencrypted. Use your Part-DB's https:// address; if it really only has http://, tick “Allow plain http”."
 	case strings.Contains(msg, "401") || strings.Contains(msg, "403"):
 		return "Part-DB didn't accept the token. Copy it again from Part-DB: your user name (top right) → User settings → API tokens."
-	case strings.Contains(msg, "no such host") || strings.Contains(msg, "connection refused") || strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
-		return "Couldn't reach Part-DB at that address. Check it opens in a browser on this network. (" + msg + ")"
+	}
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return "Couldn't find " + dns.Name + ". Check the address, and that it opens in a browser on this computer."
+	case unreachable(err):
+		return "Couldn't reach Part-DB at that address. Check it opens in a browser on this computer."
 	}
 	return "That doesn't look like Part-DB: " + msg
 }
