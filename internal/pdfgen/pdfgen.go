@@ -63,7 +63,8 @@ func Text(s string) string {
 }
 
 // TestCard is a printer test label of wMM×hMM: border, 1 mm rulers on the
-// top and left edges, an arrow with "TOP", a 0.5 mm checkerboard and the given text lines.
+// top and left edges, an arrow with "TOP", a 0.5 mm checkerboard and the given text lines, none
+// smaller than minTextMM. A narrow card is turned to run along the label (see narrowCardMM).
 func TestCard(wMM, hMM float64, lines []string) []byte {
 	return Page(wMM, hMM, testCard(wMM, hMM, lines, ""))
 }
@@ -94,7 +95,46 @@ func centred(pageW, pageH, cardW, cardH float64, content string) string {
 	return fmt.Sprintf("q 1 0 0 1 %.3f %.3f cm\n%sQ\n", (pageW-cardW)/2, (pageH-cardH)/2, content)
 }
 
+// minTextMM is the smallest text the test card prints (font size in mm): Helvetica's capitals are then
+// 1.4 mm tall, about 10 dots at 180 dpi. Smaller text is unreadable on the coarser heads (issue #63), so a
+// line that doesn't fit is shortened or left out instead.
+const minTextMM = 2.0
+
+// narrowCardMM: a test card narrower than this (and longer than wide) is drawn turned 90°, its text
+// running along the label, the way Part-DB label profiles for narrow tape are laid out: across it,
+// "pdb-print test" wouldn't fit at minTextMM.
+const narrowCardMM = 20.0
+
+// TestCardLength is how long a test card on continuous media wMM wide is made: 40 mm, or on narrow
+// media (a card turned to run along the label) as long as its lines need, at most 120 mm.
+func TestCardLength(wMM float64, lines []string, tag string) float64 {
+	if wMM >= narrowCardMM {
+		return 40
+	}
+	_, most := drawCard(120, wMM, lines, tag, true)
+	l := 40.0
+	for ; l < 120; l += 5 {
+		if _, n := drawCard(l, wMM, lines, tag, true); n == most {
+			break
+		}
+	}
+	return l
+}
+
 func testCard(wMM, hMM float64, lines []string, tag string) string {
+	if wMM < narrowCardMM && hMM > wMM {
+		// turned 90° clockwise: the card's left edge lies on the label's top edge
+		c, _ := drawCard(hMM, wMM, lines, tag, true)
+		return fmt.Sprintf("q 0 -1 1 0 0 %.3f cm\n%sQ\n", hMM, c)
+	}
+	c, _ := drawCard(wMM, hMM, lines, tag, false)
+	return c
+}
+
+// drawCard draws a wMM×hMM test card and returns how many lines it printed in full. A card drawn along a
+// narrow label (along) flows its lines side by side, from right after TOP on, and puts the checkerboard at
+// its right end; otherwise each line gets its own row and the checkerboard fills what's left below them.
+func drawCard(wMM, hMM float64, lines []string, tag string, along bool) (string, int) {
 	var c strings.Builder
 	// the border sits 1 mm in: a 4" roll is 101.6 mm, and feeds vary by about a millimetre
 	fmt.Fprintf(&c, "0 g 0.3 w 1.00 1.00 %.2f %.2f re S\n0.15 w\n", wMM-2, hMM-2)
@@ -112,33 +152,113 @@ func testCard(wMM, hMM float64, lines []string, tag string) string {
 		}
 		fmt.Fprintf(&c, "1 %.2f m %.2f %.2f l S\n", y, 1+l, y)
 	}
-	size := min(max(wMM/10, 1.2), 3.2)
+	size := min(max(min(wMM, hMM)/10, minTextMM), 3.2)
+	pitch := size * 1.3
+	bottom := 1.3 + 0.21*size // lowest baseline: descenders (0.21 em) stay clear of the border
 	y := hMM - 3 - size
-	// "▲ TOP" (drawn arrow: the font is ASCII only) so an upside-down print is obvious
-	fmt.Fprintf(&c, "3 %.2f m %.2f %.2f l %.2f %.2f l h f\n", y, 3+size*0.8, y, 3+size*0.4, y+size*0.75)
-	fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (TOP) Tj ET\n", size, 3+size, y)
-	if tag != "" {
-		fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", size*1.6, 3+size*5, y-size*0.3, Text(tag))
+	right := wMM - 2.5 // text ends here
+	// TOP, and the tag after it, only where they fit across the card (the arrow always does)
+	x := 3 + size*(1+textWidthEm("TOP")) // where the TOP row's text ends
+	top := x <= right
+	if !top {
+		x = 3 + size*0.8
 	}
-	y -= size * 1.3
-	for _, s := range lines {
-		if y < 3 { // a short label: the lines that don't fit are left out, not drawn past its edge
-			break
+	tagX, tagSize := 3+size*5, size*1.6
+	if along || tagX+tagSize*textWidthEm(tag) > right {
+		tagX = x + size
+	}
+	if tag != "" { // shrunk to fit if need be, down to minTextMM; left out below that
+		tagSize = min(tagSize, math.Floor((right-tagX)/max(textWidthEm(tag), 0.001)*100)/100)
+		if tagSize < minTextMM {
+			tag = ""
+		} else {
+			x = tagX + tagSize*textWidthEm(tag)
 		}
-		// shrink long lines to fit the width; rounded down because Tf is written with 2 decimals
-		fs := math.Floor(min(size, (wMM-5.5)/max(textWidthEm(s), 0.001))*100) / 100
-		fmt.Fprintf(&c, "BT /F1 %.2f Tf 3 %.2f Td (%s) Tj ET\n", fs, y, Text(s))
-		y -= size * 1.3
 	}
-	n := int(min(wMM-6, y-3) / 0.5) // checkerboard fills what's left, square
+	board := 0.0 // side of the checkerboard at the right end (along)
+	if along {
+		// between the top ruler's long ticks and the border, at most 6 mm (room for text on die-cut
+		// labels), and clear of TOP and the tag
+		board = max(math.Floor(min(hMM-3.5-1.5, 6, wMM-3.5-x)/0.5)*0.5, 0)
+		right -= board + 1
+	}
+	full := 0
+	if y >= bottom { // else no room for any text (6 mm tape)
+		// "▲ TOP" (drawn arrow: the font is ASCII only) so an upside-down print is obvious
+		fmt.Fprintf(&c, "3 %.2f m %.2f %.2f l %.2f %.2f l h f\n", y, 3+size*0.8, y, 3+size*0.4, y+size*0.75)
+		if top {
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (TOP) Tj ET\n", size, 3+size, y)
+		}
+		if tag != "" {
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", tagSize, tagX, y-size*0.3, Text(tag))
+		}
+		if along { // the lines continue on the TOP row
+			x += size
+		} else {
+			x = 3
+			y -= pitch
+		}
+		for i, s := range lines {
+			fs := size
+			if along {
+				if w := size * textWidthEm(s); x > 3 && x+w > right { // next row
+					x = 3
+					y -= pitch
+				}
+			} else if i > 0 {
+				y -= pitch
+			}
+			if y < bottom { // the lines that don't fit are left out, not drawn past the edge
+				break
+			}
+			if !along {
+				// shrink a long line to fit the width, but not below minTextMM; rounded down because
+				// Tf is written with 2 decimals
+				fs = max(math.Floor(min(size, (right-3)/max(textWidthEm(s), 0.001))*100)/100, minTextMM)
+			}
+			t, ok := shorten(s, (right-x)/fs)
+			if !ok {
+				continue
+			}
+			if t == s {
+				full++
+			}
+			fmt.Fprintf(&c, "BT /F1 %.2f Tf %.2f %.2f Td (%s) Tj ET\n", fs, x, y, Text(t))
+			if along {
+				x += fs*textWidthEm(t) + size
+			}
+		}
+		if !along {
+			y -= pitch
+		}
+	}
+	n := int(min(wMM-6, y-3) / 0.5) // checkerboard fills what's left below the text, square
+	x0, y0 := 3.0, 3.0
+	if along {
+		n, x0, y0 = int(board/0.5), wMM-2-board, 1.5
+	}
 	for i := 0; i < n; i++ {
 		for j := 0; j < n; j++ {
 			if (i+j)%2 == 0 {
-				fmt.Fprintf(&c, "%.2f %.2f 0.5 0.5 re f\n", 3+float64(i)*0.5, 3+float64(j)*0.5)
+				fmt.Fprintf(&c, "%.2f %.2f 0.5 0.5 re f\n", x0+float64(i)*0.5, y0+float64(j)*0.5)
 			}
 		}
 	}
-	return c.String()
+	return c.String(), full
+}
+
+// shorten cuts s to at most maxEm wide, ending it with "..." when cut; false if not even that fits.
+func shorten(s string, maxEm float64) (string, bool) {
+	if textWidthEm(s) <= maxEm {
+		return s, true
+	}
+	r := []rune(s)
+	for n := len(r) - 1; n > 0; n-- {
+		if t := string(r[:n]) + "..."; textWidthEm(t) <= maxEm {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 // helveticaWidths are the advance widths (1/1000 em) of ASCII 32–126 in Helvetica,
