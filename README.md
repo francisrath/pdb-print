@@ -271,7 +271,7 @@ to the smallest label size (12×12 mm on a QL), so pick the real size when you p
 the printed image.
 
 `discover` only connects to the print port and asks SNMP; it never sends anything a printer could
-print. The Bluetooth search can make it take up to about 8 s; `--no-ble` skips it.
+print. The Bluetooth search can make it take up to about 20 s; `--no-ble` skips it.
 For a printer pdb-print doesn't support yet, `pdb-print report` writes a file to attach to a
 GitHub issue: discovery data, SNMP values and, with `--identify` (asks per printer, since a printer
 that doesn't understand a query may print it), the replies to each printer language's identify
@@ -620,7 +620,7 @@ the job for the printer's own status). It shows online after it has been used
 recently: scans don't count, because the OS lists paired printers even when they are off.
 
 `discover` and the setup wizard list Classic printers too (`try` names them but can't test ESC/POS
-printers yet): the same ~8 s search, run alongside the BLE search (`--no-ble` skips both). A device is
+printers yet): an 8 s search, run alongside the 20 s BLE search (`--no-ble` skips both). A device is
 listed when its name matches a model or its Bluetooth class says printer (on Linux also an imaging device
 offering the serial port); phones, headphones and the like are not shown.
 

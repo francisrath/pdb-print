@@ -215,7 +215,7 @@ func partDBError(err error) string {
 // --- step 2: printer
 
 // scanWait is how long the printer page waits for a search before it shows "Searching…" and reloads
-// itself until the search is done (most searches take a few seconds: Bluetooth listens for 8 s).
+// itself until the search is done (Bluetooth listens for discovery.BLEScan).
 const scanWait = 700 * time.Millisecond
 
 func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {

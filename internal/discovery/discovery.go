@@ -181,7 +181,7 @@ func byUSB(db *devicedb.DB, usbID, mdl string) *devicedb.Model {
 
 // Options for Network and Bluetooth. Network's zero values: the host's LAN subnets (LocalSubnets), port
 // 9100, 1 s per connect, 256 at a time (a /24 in about a second), 30 s in all, real TCP and SNMP (community public). BLE and BT
-// use only Timeout (0 = 8 s) and ScanBLE / ScanBT.
+// use only Timeout (0 = BLEScan for LE, 8 s for Classic) and ScanBLE / ScanBT.
 type Options struct {
 	Subnets     []netip.Prefix // IPv4, at most /22 each (1024 addresses)
 	Timeout     time.Duration  // the whole scan (BLE: how long to listen)
@@ -291,12 +291,16 @@ func bySNMP(db *devicedb.DB, descr string) *devicedb.Model {
 	return nil
 }
 
-// BLE lists Bluetooth LE printers from a passive scan of o.Timeout (0 = 8 s): devices whose advertised
+// BLEScan is how long discovery listens for Bluetooth LE printers by default. A Niimbot B21S
+// advertises only now and then: an 8 s scan missed it about one time in three.
+const BLEScan = 20 * time.Second
+
+// BLE lists Bluetooth LE printers from a passive scan of o.Timeout (0 = BLEScan): devices whose advertised
 // name matches a model, and unknown ones advertising the cat printers' service ae30. Without a usable
 // adapter the error wraps blecore.ErrNoBluetooth (see BLENote).
 func BLE(ctx context.Context, db *devicedb.DB, o Options) ([]Candidate, error) {
 	if o.Timeout == 0 {
-		o.Timeout = 8 * time.Second
+		o.Timeout = BLEScan
 	}
 	if o.ScanBLE == nil {
 		o.ScanBLE = ble.Scan
