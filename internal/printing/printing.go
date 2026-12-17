@@ -65,13 +65,16 @@ func TestCardTagged(model, version, tag string) Source {
 }
 
 // printArea is the label's size and its print area's in mm (the area centred on the label); a continuous
-// label is length mm long.
+// label's print area is length mm long (the label longer by any blank ends the printer feeds).
 func printArea(m *devicedb.Media, length float64) (w, h, pw, ph float64) {
 	w, h = m.WidthMM, m.LengthMM
 	if h == 0 {
 		h = length
 	}
 	pw, ph = w, h
+	if m.DPI > 0 && m.EndDots > 0 && m.LengthMM == 0 { // continuous with blank ends: they make the label longer
+		h += 2 * float64(m.EndDots) / float64(m.DPI) * 25.4
+	}
 	if m.DPI > 0 && m.WidthDots > m.PrintableWidthDots {
 		pw = float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
 	}
@@ -215,7 +218,13 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 	var across, ends bool
 	for i, pg := range pages {
 		var a, e bool
-		pages[i], a, e = trimToPrintable(pg, m.PrintableWidthDots, m.PrintableLengthDots*feed)
+		length := m.PrintableLengthDots * feed
+		// continuous: the printer feeds blank ends itself, so a true-size label's raster is the label less those
+		// (a page scaled to the print area, narrower than the tape, keeps its length: the cut adds the ends)
+		if scaled := pg.Bounds().Dx() < m.WidthDots; m.EndDots > 0 && !scaled {
+			length = max(pg.Bounds().Dy()-2*m.EndDots*feed, 1)
+		}
+		pages[i], a, e = trimToPrintable(pg, m.PrintableWidthDots, length)
 		across, ends = across || a, ends || e
 	}
 	mm := func(full, printable int) float64 { return float64(full-printable) / 2 / float64(m.DPI) * 25.4 }
@@ -224,8 +233,11 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 			mm(max(m.WidthDots, m.PrintableWidthDots), m.PrintableWidthDots)))
 	}
 	if ends {
-		warnings = append(warnings, fmt.Sprintf("label has ink on the label's unprintable ends (%.1f mm each end); it was trimmed",
-			mm(max(m.LengthDots, m.PrintableLengthDots), m.PrintableLengthDots)))
+		end := mm(max(m.LengthDots, m.PrintableLengthDots), m.PrintableLengthDots)
+		if m.EndDots > 0 {
+			end = mm(2*m.EndDots, 0)
+		}
+		warnings = append(warnings, fmt.Sprintf("label has ink on the label's unprintable ends (%.1f mm each end); it was trimmed", end))
 	}
 	for _, pg := range pages {
 		flip(pg, p.Mirror != p.UpsideDown, p.UpsideDown)

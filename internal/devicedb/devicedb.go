@@ -44,7 +44,10 @@ type Media struct {
 	// LengthDots is the whole label length in dots when longer than the printable length (die-cut
 	// labels whose ends the printer can't reach: the label is drawn 1:1, the ends trimmed); 0 = same.
 	LengthDots int `yaml:"length_dots"`
-	DPI        int `yaml:"dpi"`
+	// EndDots is the blank the printer feeds at each end of a continuous label, inside its cut length
+	// (Brother QL: the ESC i d feed margin). The label is drawn 1:1 and its ends trimmed; 0 = none.
+	EndDots int `yaml:"-"`
+	DPI     int `yaml:"dpi"`
 	// OffsetPins are the unprinted head pins before the printable area.
 	OffsetPins int `yaml:"offset_pins"`
 	// EdgeMM is the unprintable edge per side across the media (guidance for label design).
@@ -450,6 +453,10 @@ func (db *DB) on(m *Model, id string) Media {
 			md.PrintableWidthDots = min(md.PrintableWidthDots, m.HeadPins)
 		}
 		md.PrintableLengthDots = dots(md.LengthMM, m.DPI)
+	}
+	if md.Kind == Continuous && m.Driver == "brother" && m.Dialect == "ql" {
+		// the QL feeds this margin at each end of continuous tape: a label's cut length is its raster plus twice this
+		md.EndDots = m.Quirk("feed_margin", 35)
 	}
 	return md
 }
