@@ -32,6 +32,7 @@ type Options struct {
 	SNMPCommunity string
 	NoSNMP        bool
 	Superfine     bool    // Brother QL: 600 dpi in the feed direction
+	HighRes       bool    // Brother P-touch (pt-raster): twice the dpi in the feed direction
 	Darkness      string  // cat, epl: light | normal | dark ("" = normal)
 	BlackMarkMM   float64 // epl: black mark thickness; 0 = gap (or continuous) sensing
 	FeedMM        float64 // cat, escpos: paper fed after each label; 0 = the model's feed_lines

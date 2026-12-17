@@ -357,3 +357,76 @@ func TestPTRasterSilentPrinter(t *testing.T) {
 		t.Errorf("tcp, two labels: %v", err)
 	}
 }
+
+// encodeHighRes encodes job for model with resolution: high.
+func encodeHighRes(t *testing.T, model, media string, job *driver.Job) ([]byte, error) {
+	t.Helper()
+	m, md := modelMedia(t, model, media)
+	d, err := driver.New(m, driver.Options{NoSNMP: true, HighRes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.Media = &md
+	var buf bytes.Buffer
+	err = d.Encode(&buf, job)
+	return buf.Bytes(), err
+}
+
+// High resolution sets ESC i K bit 6 and doubles the feed margin, the minimum length and the
+// length limit (PT-E550W reference p.17–18, 33; PT-P900 reference p.17–18, 33, 36).
+func TestPTRasterHighRes(t *testing.T) {
+	for _, tc := range []struct {
+		model, media string
+		lineBytes    int
+		minLines     int
+		maxLines     int
+		kind         byte // ESC i z media type
+	}{
+		{"PT-P750W", "tze-24", 16, 62, 14172, 0},
+		{"PT-E550W", "tze-12", 16, 62, 14172, 0},
+		{"PT-P710BT", "tze-12", 16, 62, 14172, 0},
+		{"PT-P900", "tze-12", 70, 114, 28346, 0x09},
+		{"PT-P950NW", "tze-24", 70, 114, 28346, 0x09},
+	} {
+		b, err := encodeHighRes(t, tc.model, tc.media, &driver.Job{Pages: []*image.Gray{white(10, 20)}, Cut: "per_label"})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.model, err)
+		}
+		z, mode, lines, _, _ := ptRasterPage(t, b, tc.lineBytes)
+		if z[1] != tc.kind || int(binary.LittleEndian.Uint32(z[4:])) != tc.minLines || len(lines) != tc.minLines {
+			t.Errorf("%s: print information % x, %d lines", tc.model, z, len(lines))
+		}
+		if !bytes.Contains(mode, []byte{0x1b, 'i', 'K', 0x48, 0x1b, 'i', 'd', 28, 0}) {
+			t.Errorf("%s: modes % x, want ESC i K 48h and a 28-dot margin", tc.model, mode)
+		}
+		if _, err := encodeHighRes(t, tc.model, tc.media, &driver.Job{Pages: []*image.Gray{white(10, tc.maxLines)}}); err != nil {
+			t.Errorf("%s: %d lines refused: %v", tc.model, tc.maxLines, err)
+		}
+		if _, err := encodeHighRes(t, tc.model, tc.media, &driver.Job{Pages: []*image.Gray{white(10, tc.maxLines+1)}}); err == nil {
+			t.Errorf("%s: %d lines accepted", tc.model, tc.maxLines+1)
+		}
+	}
+
+	// models without it print at standard resolution
+	for _, model := range []string{"PT-P700", "PT-P910BT"} {
+		b, err := encodeHighRes(t, model, "tze-12", &driver.Job{Pages: []*image.Gray{white(10, 20)}, Cut: "per_label"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, mode, _, _, _ := ptRasterPage(t, b, 16); !bytes.Contains(mode, []byte{0x1b, 'i', 'K', 0x08, 0x1b, 'i', 'd', 14, 0}) {
+			t.Errorf("%s: modes % x", model, mode)
+		}
+	}
+
+	// PT-P900 series: high resolution on laminated tape only
+	_, err := encodeHighRes(t, "PT-P900", "tze-12", &driver.Job{Pages: []*image.Gray{white(10, 200)},
+		Status: &driver.Status{MediaType: "non-laminated"}})
+	var de *driver.Error
+	if !errors.As(err, &de) || de.Code != driver.MediaMismatch {
+		t.Errorf("non-laminated tape: %v", err)
+	}
+	if _, err := encodeHighRes(t, "PT-P750W", "tze-12", &driver.Job{Pages: []*image.Gray{white(10, 200)},
+		Status: &driver.Status{MediaType: "non-laminated"}}); err != nil {
+		t.Errorf("PT-P750W, non-laminated tape: %v", err)
+	}
+}

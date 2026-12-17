@@ -4,6 +4,11 @@
 # Reference" PT-E550W/P750W/P710BT v1.02, PT-H500/P700/E500 v1.11 and PT-P900/P900W/P950NW/P910BT
 # v1.02. cut_modes = [ESC i M, ESC i K]: M bit 6 auto cut; K bit 2 half cut, bit 3 no chain printing
 # (feed and cut after the last label). chain and none leave the last label in the printer like on the PT-9500PC.
+# high_res: ESC i K bit 6 prints twice the dpi along the feed (`resolution: high`; 180×360 dpi on the 128-pin
+# models, 360×720 on the PT-P900/P900W/P950NW), with the feed margin and length limits doubled (p.17–18, 33).
+# high_res_default: high resolution unless the config says `resolution: standard` (the 180-dpi models, where
+# standard is too coarse for small text, issue #63). The 360-dpi PT-P900 series stays at standard by default.
+# high_res_media: the ESC i z media type high resolution needs (PT-P900 reference p.33: 09h, laminated tape only).
 models:
   - id: PT-9500PC
     vendor: Brother
@@ -44,7 +49,7 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x66, usb: ["04f9:2060"], ieee1284_model: PT-E550W, snmp_descr: "PT-E550W"}
     media: &tze128 [tze-6, tze-9, tze-12, tze-18, tze-24]
-    quirks: &ptr128 {min_lines: 31, max_lines: 7086, feed_margin: 14, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00], half: [0x40, 0x04]}}
+    quirks: &ptr128 {min_lines: 31, max_lines: 7086, feed_margin: 14, high_res: true, high_res_default: true, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00], half: [0x40, 0x04]}}
     defaults: {cut: chain}
   - id: PT-P750W
     vendor: Brother
@@ -66,10 +71,11 @@ models:
     transports: [usb, bt]
     match: {usb: ["04f9:20af"], ieee1284_model: PT-P710BT, bt_name: "^PT-P710BT"}
     media: *tze128
-    quirks: {min_lines: 31, max_lines: 7086, feed_margin: 14, no_cut_count: true, status_notify: true, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00]}}
+    quirks: {min_lines: 31, max_lines: 7086, feed_margin: 14, high_res: true, high_res_default: true, no_cut_count: true, status_notify: true, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00]}}
     defaults: {cut: chain}
   # untested: added from "Raster Command Reference PT-H500/P700/E500" v1.11, 2026-11-20. Like the
-  # PT-P750W, but no ESC i A and no half cut (ESC i K bits 0–2 unused). The PT-H500 is left out.
+  # PT-P750W, but no ESC i A, no half cut (ESC i K bits 0–2 unused) and no high resolution (180 dpi only).
+# The PT-H500 is left out.
   - id: PT-P700
     vendor: Brother
     driver: brother
@@ -93,7 +99,7 @@ models:
     quirks: *ptr128b
     defaults: {cut: chain}
   # untested: added from "Raster Command Reference PT-P900/P900W/P950NW/P910BT" v1.02, 2026-11-20.
-  # 560 pins, 360 dpi (standard resolution only); 57–14173 dots long, 14-dot (1 mm) minimum feed
+  # 560 pins, 360 dpi (360×720 in high resolution, not on the PT-P910BT); 57–14173 dots long, 14-dot (1 mm) minimum feed
   # (p.17–18); ESC i z page byte 2 on the last page (p.34); ESC i ! only on the PT-P910BT, which
   # needs it to report while printing (p.33). The PT-P900W's model code is left out: the reference
   # gives "o" (6Fh) and 69h. PT-P910BT: Bluetooth Classic (Brother's product page); the PT-P950NW's
@@ -107,7 +113,7 @@ models:
     transports: [usb]
     match: {status_code: 0x71, usb: ["04f9:2083"], ieee1284_model: PT-P900}
     media: &tze560 [tze-6, tze-9, tze-12, tze-18, tze-24, tze-36]
-    quirks: &ptr560 {min_lines: 57, max_lines: 14173, feed_margin: 14, marks_last_page: true, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00], half: [0x40, 0x04]}}
+    quirks: &ptr560 {min_lines: 57, max_lines: 14173, feed_margin: 14, marks_last_page: true, high_res: true, high_res_media: 0x09, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00], half: [0x40, 0x04]}}
     defaults: {cut: chain}
   - id: PT-P900W
     vendor: Brother

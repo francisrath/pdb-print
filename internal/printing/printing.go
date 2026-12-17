@@ -187,7 +187,7 @@ func (s *Service) render(pdf []byte, p *config.Printer, m *devicedb.Media) ([]*i
 		ShiftYDots:    offsetDots(p.Offset.Y, m.DPI),
 	}
 	feed := 1 // feed dots per cross-feed dot
-	if p.Resolution == config.ResolutionSuperfine {
+	if r := p.EffectiveResolution(); r == config.ResolutionSuperfine || r == config.ResolutionHigh {
 		feed = 2
 	}
 	opt.FeedScale = feed
@@ -329,7 +329,8 @@ func CheckDrivers(cfg *config.Config) error {
 
 func options(p *config.Printer) driver.Options {
 	return driver.Options{Host: p.Transport.Host, SNMPCommunity: p.SNMPCommunity, NoSNMP: p.NoSNMP, Darkness: p.Darkness, BlackMarkMM: p.BlackMarkMM, FeedMM: p.FeedMM,
-		Superfine:   p.Resolution == config.ResolutionSuperfine,
+		Superfine:   p.EffectiveResolution() == config.ResolutionSuperfine,
+		HighRes:     p.EffectiveResolution() == config.ResolutionHigh,
 		OffsetXDots: p.Adjust.XDots, OffsetYDots: p.Adjust.YDots, PrintWidthDots: p.Adjust.PrintWidthDots}
 }
 

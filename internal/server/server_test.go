@@ -603,12 +603,18 @@ func TestSavePrinterKeepsFixes(t *testing.T) {
 	}
 }
 
-// Editing a printer keeps superfine where the model takes it; changing to a model without it saves at
-// standard resolution instead of failing (the form has no resolution field).
+// Editing a printer keeps its resolution where the model takes it; changing to a model without it saves
+// at standard resolution instead of failing (the form has no resolution field).
 func TestSavePrinterResolution(t *testing.T) {
-	for _, tc := range []struct{ model, want string }{{"QL-820NWB", config.ResolutionSuperfine}, {"QL-1110NWB", ""}} {
+	for _, tc := range []struct{ from, res, model, want string }{
+		{"QL-810W", config.ResolutionSuperfine, "QL-820NWB", config.ResolutionSuperfine},
+		{"QL-810W", config.ResolutionSuperfine, "QL-1110NWB", ""},
+		{"QL-810W", config.ResolutionSuperfine, "PT-P750W", ""},
+		{"PT-P750W", config.ResolutionHigh, "PT-E550W", config.ResolutionHigh},
+		{"PT-P750W", config.ResolutionHigh, "QL-810W", ""},
+	} {
 		h := newHarness(t)
-		h.srv.cfg.Printers[0].Model, h.srv.cfg.Printers[0].Resolution = "QL-810W", config.ResolutionSuperfine
+		h.srv.cfg.Printers[0].Model, h.srv.cfg.Printers[0].Resolution, h.srv.cfg.Printers[0].Media = tc.from, tc.res, "auto"
 		p := h.srv.cfg.Printers[0]
 		h.post("/printers", url.Values{"id": {p.ID}, "name": {"Desk"}, "model": {tc.model}, "host": {p.Transport.Host},
 			"port": {"9100"}, "media": {p.Media}})

@@ -17,7 +17,9 @@ import (
 // PT-P900/P900W/P950NW/P910BT (v1.02); page numbers below are the PT-E550W one's. The QL's command
 // set (ESC i z, ESC i M/K/d, TIFF, 32-byte status, all pages sent at once) on a TZe head of 128
 // pins at 180 dpi or 560 at 360 dpi, with the PT-9500PC's raster lines ("G" n1 n2, "Z") and cut
-// modes. Only the standard resolution: no high-resolution (180×360, 360×720) or draft printing.
+// modes. High resolution (`resolution: high`, ESC i K bit 6) doubles the dots along the feed:
+// 180×360 dpi on the 128-pin models, 360×720 on the PT-P900/P900W/P950NW; the feed margin and the
+// length limits double with it (p.17–18). No draft printing.
 //
 // untested: written from the references, 2026-11-20; no P-touch of this kind was at hand.
 
@@ -37,8 +39,15 @@ type ptRaster struct {
 }
 
 func newPTRaster(m *devicedb.Model, o driver.Options) *ptRaster {
-	return &ptRaster{tape: newPT(m), q: newQL(m, o)}
+	d := &ptRaster{tape: newPT(m), q: newQL(m, o)}
+	if o.HighRes && m.QuirkBool("high_res") {
+		d.tape.feed = 2
+	}
+	return d
 }
+
+// highRes reports whether the job prints at twice the dpi along the feed.
+func (d *ptRaster) highRes() bool { return d.tape.feed == 2 }
 
 // Status reads the printer over SNMP on the network, else with ESC i S (p.23). The PT-E550W
 // reference's command list marks ESC i S unsupported on the PT-E550W/P750W while documenting
@@ -117,8 +126,21 @@ func (d *ptRaster) encodePages(job *driver.Job) ([]byte, [][]byte, error) {
 		return nil, nil, fmt.Errorf("%s has no cut mode %q", model.ID, cut)
 	}
 	m := job.Media
-	margin := model.Quirk("feed_margin", 14)
-	minLines := model.Quirk("min_lines", 31)
+	feed := d.tape.feed
+	margin := model.Quirk("feed_margin", 14) * feed // 2 mm (1 mm on the PT-P900) either way
+	minLines := model.Quirk("min_lines", 31) * feed // high resolution: 60 (PT-E550W) and 114 (PT-P900) dots
+	kind := byte(0)
+	if d.highRes() {
+		if k := model.Quirk("high_res_media", 0); k != 0 {
+			// PT-P900 series: high resolution prints on laminated tape only, with media type
+			// 09h in ESC i z (PT-P900 reference p.33)
+			if st := job.Status; st != nil && st.MediaType != "" && st.MediaType != "laminated" {
+				return nil, nil, &driver.Error{Code: driver.MediaMismatch,
+					Detail: fmt.Sprintf("%s prints high resolution on laminated tape only, not %s; set resolution: standard", model.ID, st.MediaType)}
+			}
+			kind = byte(k)
+		}
+	}
 	raw := model.QuirkBool("no_compression")
 	lineBytes := model.HeadPins / 8
 
@@ -147,14 +169,18 @@ func (d *ptRaster) encodePages(job *driver.Job) ([]byte, [][]byte, error) {
 		}
 		// print information: valid flags recover | width (0x84) with media type 0, as in each
 		// reference's example; the tape type stays unchecked, the width is checked
-		b.Write([]byte{0x1b, 'i', 'z', 0x84, 0, byte(mm(m.WidthMM)), 0})
+		b.Write([]byte{0x1b, 'i', 'z', 0x84, kind, byte(mm(m.WidthMM)), 0})
 		b.Write(binary.LittleEndian.AppendUint32(nil, uint32(padTop+lines+padBottom)))
 		b.Write([]byte{page, 0})
 		b.Write([]byte{0x1b, 'i', 'M', mk[0]})
 		if mk[0]&0x40 != 0 && !model.QuirkBool("no_cut_count") {
 			b.Write([]byte{0x1b, 'i', 'A', 1}) // cut every label
 		}
-		b.Write([]byte{0x1b, 'i', 'K', mk[1]})
+		advanced := mk[1]
+		if d.highRes() {
+			advanced |= 0x40 // high-resolution printing
+		}
+		b.Write([]byte{0x1b, 'i', 'K', advanced})
 		b.Write(binary.LittleEndian.AppendUint16([]byte{0x1b, 'i', 'd'}, uint16(margin)))
 		if raw {
 			b.Write([]byte{'M', 0})
