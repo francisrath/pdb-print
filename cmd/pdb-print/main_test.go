@@ -105,12 +105,12 @@ func TestPrintToFakePrinter(t *testing.T) {
 		t.Fatal(err)
 	}
 	rx := <-got
-	// status request, then the job: a 29×46 page on 29 mm tape printed 1:1 is 462 raster lines, the
-	// 46 mm (544 dots) less the 41 dots the QL-810W feeds blank at each end
-	if !bytes.Contains(rx, []byte{0x1b, 'i', 'z', 0xce, 0x0a, 29, 0, 0xce, 0x01, 0, 0}) {
-		t.Errorf("print info for 462 lines missing")
+	// status request, then the job: a 29×46 page on 29 mm tape printed 1:1 is 456 raster lines, the
+	// 46 mm (544 dots) less the 44 dots the QL-810W feeds blank at each end
+	if !bytes.Contains(rx, []byte{0x1b, 'i', 'z', 0xce, 0x0a, 29, 0, 0xc8, 0x01, 0, 0}) {
+		t.Errorf("print info for 456 lines missing")
 	}
-	if c := bytes.Count(rx, []byte{'g', 0}); c < 462 {
+	if c := bytes.Count(rx, []byte{'g', 0}); c < 456 {
 		t.Errorf("%d raster lines", c)
 	}
 }
@@ -131,7 +131,7 @@ func TestDryRunLandscape(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(out)
-	if !bytes.HasSuffix(b, []byte{0x1a}) || bytes.Count(b, []byte{'g', 0}) < 509 { // 50 mm (591 dots) less the two 41-dot ends
+	if !bytes.HasSuffix(b, []byte{0x1a}) || bytes.Count(b, []byte{'g', 0}) < 503 { // 50 mm (591 dots) less the two 44-dot ends
 		t.Errorf("unexpected dry-run output (%d bytes)", len(b))
 	}
 }
