@@ -78,7 +78,7 @@ func (d *tspl) Encode(w io.Writer, job *driver.Job) error {
 		if m.Kind == devicedb.Continuous || length == 0 {
 			length, gap = float64(pg.Bounds().Dy())/d.dpm(), "0"
 		}
-		fmt.Fprintf(&b, "SIZE %s mm,%s mm\r\nGAP %s mm,0 mm\r\nDIRECTION 0,0\r\nREFERENCE 0,0\r\n", mm(m.WidthMM), mm(math.Round(length*10)/10), gap)
+		fmt.Fprintf(&b, "SIZE %s mm,%s mm\r\nGAP %s mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\n", mm(m.WidthMM), mm(math.Round(length*10)/10), gap)
 		switch {
 		case job.Cut == "last" && cut != "" && i == len(job.Pages)-1:
 			b.WriteString("SET CUTTER BATCH\r\n")
