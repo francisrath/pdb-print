@@ -62,6 +62,7 @@ printers:
   #   transport: {kind: tcp, host: 192.168.1.70}
   #   media: label-102x152
   #   cut: per_label            # models with a cutter option only: per_label | last | none; unset = the printer's setting
+  #   darkness: normal          # light | normal | dark (DENSITY 4 / 8 / 12); unset = the printer's setting
   # Bluetooth LE "cat printer" (GB01-03, GT01, YT01, MX05-MX10; 57 mm paper). `pdb-print discover` prints
   # the transport line. address is a MAC (Linux/Windows) or a CoreBluetooth UUID (macOS); with only
   # name, two printers with the same name are refused. One connection at a time: disconnect phones first.

@@ -442,6 +442,18 @@ func TestMediaGap(t *testing.T) {
 	if m, ok := db.Media("label-40x30"); !ok || m.Gap() != 2 {
 		t.Errorf("label-40x30: %+v, %v", m, ok)
 	}
+	if m, ok := db.Media("label-40x28"); !ok || m.Gap() != 1.5 || m.LengthMM != 28 {
+		t.Errorf("label-40x28: %+v, %v", m, ok)
+	}
+}
+
+// Every TSPL model takes DENSITY: a model's own quirks replace the anchor's, so each must repeat darkness.
+func TestTSPLDarkness(t *testing.T) {
+	for _, m := range devicedb.Default().Models("tspl") {
+		if !m.QuirkBool("darkness") {
+			t.Errorf("%s: no darkness quirk", m.ID)
+		}
+	}
 }
 
 // A code a printer reports names one roll: no two media a model takes share one.

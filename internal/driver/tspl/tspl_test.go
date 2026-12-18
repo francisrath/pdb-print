@@ -86,7 +86,7 @@ func TestEncodeGolden(t *testing.T) {
 	if err := d.Encode(&b, &driver.Job{Pages: []*image.Gray{gray(10, 2, image.Pt(0, 0), image.Pt(9, 1))}, Media: die}); err != nil {
 		t.Fatal(err)
 	}
-	want := "SIZE 38 mm,25 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION 0,0\r\nREFERENCE 0,0\r\nCLS\r\n" +
+	want := "SIZE 38 mm,25 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\nCLS\r\n" +
 		"BITMAP 0,0,2,2,0,\x7F\xFF\xFF\xBF\r\nPRINT 1,1\r\n"
 	if b.String() != want {
 		t.Errorf("got  %q\nwant %q", b.String(), want)
@@ -109,7 +109,7 @@ func TestEncodeGolden(t *testing.T) {
 	if err := d.Encode(&b, &driver.Job{Pages: []*image.Gray{gray(8, 16)}, Media: cont, Cut: "per_label"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(b.String(), "SIZE 57 mm,2 mm\r\nGAP 0 mm,0 mm\r\nDIRECTION 0,0\r\nREFERENCE 0,0\r\nSET CUTTER 1\r\nCLS\r\nBITMAP 0,0,1,16,0,") {
+	if !strings.HasPrefix(b.String(), "SIZE 57 mm,2 mm\r\nGAP 0 mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\nSET CUTTER 1\r\nCLS\r\nBITMAP 0,0,1,16,0,") {
 		t.Errorf("continuous: %q", b.String())
 	}
 }
@@ -138,6 +138,21 @@ func TestEncodeCutModes(t *testing.T) {
 	}
 	if err := (&tspl{model: m}).Encode(&b, &driver.Job{Pages: []*image.Gray{gray(8, 8)}, Media: md, Cut: "half"}); err == nil {
 		t.Error("cut half accepted")
+	}
+}
+
+// darkness sends DENSITY before CLS; unset leaves the printer's own density.
+func TestEncodeDarkness(t *testing.T) {
+	m := &devicedb.Model{ID: "T", Driver: "tspl", DPI: 203, HeadPins: 832}
+	md := &devicedb.Media{ID: "x", Kind: devicedb.DieCut, WidthMM: 40, LengthMM: 28, GapMM: 1.5}
+	for _, tc := range []struct{ darkness, want string }{
+		{"", ""}, {"light", "DENSITY 4\r\nCLS"}, {"normal", "DENSITY 8\r\nCLS"}, {"dark", "DENSITY 12\r\nCLS"},
+	} {
+		var b bytes.Buffer
+		err := (&tspl{model: m, darkness: tc.darkness}).Encode(&b, &driver.Job{Pages: []*image.Gray{gray(8, 8)}, Media: md})
+		if got := b.String(); err != nil || (tc.want == "") == strings.Contains(got, "DENSITY") || !strings.Contains(got, tc.want) {
+			t.Errorf("darkness %q: %v %q", tc.darkness, err, got)
+		}
 	}
 }
 

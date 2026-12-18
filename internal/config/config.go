@@ -154,7 +154,7 @@ type Printer struct {
 	// SNMP (UDP 161) reports the loaded roll and errors; network QLs give no status on 9100.
 	SNMPCommunity string `yaml:"snmp_community,omitempty"` // default "public"
 	NoSNMP        bool   `yaml:"no_snmp,omitempty"`
-	// Darkness is the print density of models with quirk darkness (cat printers): light | normal | dark; "" = normal.
+	// Darkness is the print density of models with quirk darkness (cat printers, TSPL, …): light | normal | dark; "" = the default.
 	Darkness string `yaml:"darkness,omitempty"`
 	// BlackMarkMM is the thickness of the black marks on the back of die-cut media, for models with quirk
 	// black_mark; 0 (the default) = the printer finds labels by their gaps.

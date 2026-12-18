@@ -317,8 +317,8 @@ A label prints 1:1: a 29×46 mm Part-DB profile comes out 29×46 mm, so barcodes
 keep their size. Most printers can't print to the very edge of the media, and the label profile has to leave
 that margin clear: Brother DK rolls lose 1.5 mm each side (1.7 mm on the 102 mm rolls, 2 mm on DK-N55224),
 die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247), continuous DK tape 3 mm at each
-end too (the QL feeds that blank before and after the print, within the label's length; the shortest continuous
-label is 18.6 mm, 31 mm on the QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
+end too, 3.7 mm on the QL-810W (the QL feeds that blank before and after the print, within the label's length; the
+shortest continuous label is 18.6 mm, 31 mm on the QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
 side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
 (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
 margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.
@@ -418,6 +418,7 @@ or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-
   transport: {kind: tcp, host: 192.168.1.70}
   media: label-102x152
   # cut: per_label            # only with a cutter fitted: per_label | last | none (the printer keeps it)
+  # darkness: normal          # light | normal | dark: DENSITY 4 / 8 / 12; unset = the printer's own setting
 ```
 
 Every label goes as one bitmap. Status is the printer's one-byte answer to `<ESC>!?` (head open, paper out

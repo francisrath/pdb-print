@@ -147,7 +147,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | DA210 | USB, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | DA220 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TC200 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
-| 🟡 | TDP-225 | USB, Network | tspl/tspl2 |  |
+| ✅ maintainer | TDP-225 | USB, Network | tspl/tspl2 | USB on macOS, 2026-12-18: test card on 40×28 labels |
 | 🟡 | TDP-244 | USB, Serial | tspl/tspl2 |  |
 | 🟡 | TDP-247 | USB, Network | tspl/tspl2 |  |
 | 🟡 | TE200 | USB, Bluetooth Classic | tspl/tspl2 |  |
