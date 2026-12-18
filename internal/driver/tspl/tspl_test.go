@@ -141,6 +141,21 @@ func TestEncodeCutModes(t *testing.T) {
 	}
 }
 
+// darkness sends DENSITY before CLS; unset leaves the printer's own density.
+func TestEncodeDarkness(t *testing.T) {
+	m := &devicedb.Model{ID: "T", Driver: "tspl", DPI: 203, HeadPins: 832}
+	md := &devicedb.Media{ID: "x", Kind: devicedb.DieCut, WidthMM: 40, LengthMM: 28, GapMM: 1.5}
+	for _, tc := range []struct{ darkness, want string }{
+		{"", ""}, {"light", "DENSITY 4\r\nCLS"}, {"normal", "DENSITY 8\r\nCLS"}, {"dark", "DENSITY 12\r\nCLS"},
+	} {
+		var b bytes.Buffer
+		err := (&tspl{model: m, darkness: tc.darkness}).Encode(&b, &driver.Job{Pages: []*image.Gray{gray(8, 8)}, Media: md})
+		if got := b.String(); err != nil || (tc.want == "") == strings.Contains(got, "DENSITY") || !strings.Contains(got, tc.want) {
+			t.Errorf("darkness %q: %v %q", tc.darkness, err, got)
+		}
+	}
+}
+
 // A page wider than the head is cropped to it.
 func TestEncodeHeadClamp(t *testing.T) {
 	d := &tspl{model: &devicedb.Model{DPI: 203, HeadPins: 12}}

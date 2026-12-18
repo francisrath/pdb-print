@@ -418,6 +418,7 @@ or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-
   transport: {kind: tcp, host: 192.168.1.70}
   media: label-102x152
   # cut: per_label            # only with a cutter fitted: per_label | last | none (the printer keeps it)
+  # darkness: normal          # light | normal | dark: DENSITY 4 / 8 / 12; unset = the printer's own setting
 ```
 
 Every label goes as one bitmap. Status is the printer's one-byte answer to `<ESC>!?` (head open, paper out
