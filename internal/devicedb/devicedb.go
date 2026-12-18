@@ -456,7 +456,8 @@ func (db *DB) on(m *Model, id string) Media {
 	}
 	if md.Kind == Continuous && m.Driver == "brother" && m.Dialect == "ql" {
 		// the QL feeds this margin at each end of continuous tape: a label's cut length is its raster plus twice this
-		md.EndDots = m.Quirk("feed_margin", 35)
+		// (extra_end_dots: what a model was measured to feed beyond that at each end)
+		md.EndDots = m.Quirk("feed_margin", 35) + m.Quirk("extra_end_dots", 0)
 	}
 	return md
 }

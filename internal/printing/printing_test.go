@@ -832,8 +832,8 @@ func mustModel(t *testing.T, id string) *devicedb.Model {
 }
 
 // QL rolls print 1:1: the page is drawn at the whole roll's dots and the unprintable edges trimmed, the
-// same scale across and along (die-cut labels too; continuous labels lose the 3 mm the QL feeds blank at
-// each end, issue #109); only a page scaled because it doesn't match
+// same scale across and along (die-cut labels too; continuous labels lose the 3.5 mm the QL-810W feeds blank
+// at each end, issue #109); only a page scaled because it doesn't match
 // (allow_scaling) is fitted to the print area.
 func TestRenderOneToOne(t *testing.T) {
 	db := devicedb.Default()
@@ -851,21 +851,21 @@ func TestRenderOneToOne(t *testing.T) {
 		name         string
 		media        string
 		wMM, hMM     float64
-		ink          string // content; a frame on the page edge is trimmed (continuous: 3 mm ends too, the QL feeds them)
+		ink          string // content; a frame on the page edge is trimmed (continuous: 3.5 mm ends too, the QL feeds them)
 		scale        bool
 		superfine    bool // 600 dpi along the feed: twice the rows, trimmed at twice the dots
 		w, h         int
 		across, ends bool // trim warnings
 	}{
-		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, false, 696, 284, false, false},
-		{"62x42 on 62 mm: 426 rows, cut at 496 (42 mm) with the QL's 35-dot ends", "dk-22205", 62, 42, "0 g 5 5 10 10 re f", false, false, 696, 426, false, false},
-		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, false, 696, 284, false, false},
-		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, false, 306, 474, true, true},
+		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, false, 696, 272, false, false},
+		{"62x42 on 62 mm: 414 rows, cut at 496 (42 mm) with the QL-810W's 41-dot ends", "dk-22205", 62, 42, "0 g 5 5 10 10 re f", false, false, 696, 414, false, false},
+		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, false, 696, 272, false, false},
+		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, false, 306, 462, true, true},
 		{"17x54 die-cut frame", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, false, 165, 566, true, true},
 		{"17x54 die-cut, content inside", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, false, 165, 566, false, false},
 		{"17x54 die-cut frame, superfine", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, true, 165, 1132, true, true},
 		{"17x54 die-cut, content inside, superfine", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, true, 165, 1132, false, false},
-		{"29x46 on 29 mm, superfine", "dk-22210", 29, 46, "0 g 5 5 10 10 re f", false, true, 306, 948, false, false},
+		{"29x46 on 29 mm, superfine", "dk-22210", 29, 46, "0 g 5 5 10 10 re f", false, true, 306, 924, false, false},
 		{"12x16 scaled onto 29 mm fills the print area", "dk-22210", 12, 16, "0 g 0.5 w 0.25 0.25 11.5 15.5 re S", true, false, 306, 408, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -29,7 +29,9 @@ models:
     transports: [tcp, usb]
     match: {status_code: 0x39, usb: ["04f9:209c"], ieee1284_model: QL-810W, snmp_descr: "QL-810W"}
     media: *dk
-    quirks: {<<: &ql {min_lines: 150, max_lines: 11811, feed_margin: 35}, superfine: true}
+    # extra_end_dots: a continuous label still came out 1 mm long after the two 35-dot feed margins (46.8-46.95 mm
+    # for 46 mm, 101.1 mm for 100 mm, 2026-12-18): the printer feeds about 6 dots more at each end
+    quirks: {<<: &ql {min_lines: 150, max_lines: 11811, feed_margin: 35}, superfine: true, extra_end_dots: 6}
     tested: maintainer
     tested_note: TCP and SNMP status, 2026-10; USB on Linux, Windows 11 and macOS, 2026-11 (Windows 11 again, 2026-12)
   - id: QL-820NWB
