@@ -50,7 +50,7 @@ models:
   # IEEE 1284 MDL read off Francis's TDP-225 (2026-12-18: MFG:TSC;CMD:TSPL2;MDL:TDP-225).
   - {<<: *tspl4, id: TDP-225, head_pins: 416, transports: [usb, tcp], quirks: {cutter: true, darkness: true}, match: {usb: ["1203:0160"], ieee1284_model: TDP-225},
      media: [label-51x25, label-40x30, label-40x28, label-38x25, label-32x25, label-25x13],
-     tested: maintainer, tested_note: "USB on macOS, 2026-12-18: test card on 40×30 labels"}
+     tested: maintainer, tested_note: "USB on macOS, 2026-12-18: test card on 40×28 labels"}
   # untested. xprintertech.com/xp-420b-thermal-label-printer.html: TSPL; USB, LAN/BT/Wi-Fi options; cutter option; 108 mm.
   - {<<: *tspl4, id: XP-420B, vendor: Xprinter, dialect: tspl, transports: [usb, tcp, bt], quirks: {cutter: true, darkness: true}}
   # untested. xprintertech.com/xp-470b-1: TSPL; USB, BT variant; 108 mm.
