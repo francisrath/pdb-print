@@ -318,7 +318,7 @@ keep their size. Most printers can't print to the very edge of the media, and th
 that margin clear: Brother DK rolls lose 1.5 mm each side (1.7 mm on the 102 mm rolls, 2 mm on DK-N55224),
 die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247), continuous DK tape 3 mm at each
 end too, 3.7 mm on the QL-810W (the QL feeds that blank before and after the print, within the label's length; the
-shortest continuous label is 18.6 mm, 31 mm on the QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
+shortest continuous label is 18.6 mm, 20.2 mm on the QL-810W, 31 mm on the QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
 side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
 (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
 margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.
@@ -404,10 +404,10 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 
 ### TSC and other TSPL printers
 
-TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). **None of them has
-been tested on a real printer yet.** Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
-Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. They aren't recognised automatically
-(no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
+TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). Only the TSC
+TDP-225 has been tested on a real printer (USB on macOS, 40×28 mm labels); the others are untested. Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
+Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. Apart from the TDP-225
+(USB id 1203:0160) they aren't recognised automatically (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
 or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
 
@@ -418,6 +418,7 @@ or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-
   transport: {kind: tcp, host: 192.168.1.70}
   media: label-102x152
   # cut: per_label            # only with a cutter fitted: per_label | last | none (the printer keeps it)
+  # offset_mm: {x: 0, y: 0}   # nudge the print on the label (x right, y down); `pdb-print printers calibrate <id>` shows how far
   # darkness: normal          # light | normal | dark: DENSITY 4 / 8 / 12; unset = the printer's own setting
 ```
 
