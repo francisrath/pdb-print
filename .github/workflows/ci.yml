@@ -37,7 +37,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # The repository variable MACOS_RUNNER (a runner label) sends the maintainer's own runs to a self-hosted
+    # macOS runner; pull requests from forks and everyone else's runs stay on GitHub's. Unset: matrix.os.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.actor == 'francisrath' && github.event.pull_request.head.repo.fork != true && vars.MACOS_RUNNER || matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -236,7 +238,9 @@ jobs:
   packaging-darwin:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
+    # The repository variable MACOS_RUNNER (a runner label) sends the maintainer's own runs to a self-hosted
+    # macOS runner; pull requests from forks and everyone else's runs stay on GitHub's. Unset: macos-latest.
+    runs-on: ${{ github.actor == 'francisrath' && github.event.pull_request.head.repo.fork != true && vars.MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
