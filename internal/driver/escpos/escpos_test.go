@@ -601,7 +601,9 @@ func TestPrintAsksAgainForDroppedAnswer(t *testing.T) {
 		}
 	}
 	d := newDriver(t, false)
-	d.poll = 5 * time.Millisecond
+	// confirm as long as the other repeat tests: with newDriver's 30 ms, a slow macOS runner sometimes
+	// read the repeat's answer too late, and the test failed
+	d.poll, d.confirm = 5*time.Millisecond, time.Second
 	if res, err := d.Print(context.Background(), f, pagesJob(2)); err != nil || !res.Confirmed {
 		t.Errorf("%+v %v", res, err)
 	}
