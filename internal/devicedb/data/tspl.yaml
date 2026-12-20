@@ -1,5 +1,5 @@
 # TSPL/TSPL2 label printers (driver tspl): TSC and the clones that document TSPL. Every page goes as one BITMAP
-# (TSC TSPL/TSPL2 Programming Manual, rev. 2026/4/30). None of these has been tested on a real printer: dpi and
+# (TSC TSPL/TSPL2 Programming Manual, rev. 2026/4/30). Only the TDP-225 has been tested on a real printer: dpi and
 # print width are from the manufacturer pages and manuals named per model (read 2026-11-20). head_pins is derived
 # from them (print width in mm × 8 or 12 dots/mm), not quoted. No product ids for these are in linux-usb.org usb.ids
 # (2026-06-26), and no manufacturer doc names an advertised Bluetooth name, so models are picked by hand (no match).
