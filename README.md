@@ -9,6 +9,8 @@ rasterises them at the printer's native resolution and sends them straight to yo
 the network, USB, serial or Bluetooth – crisp QR codes, exact sizes, no printer drivers or OS print dialogs.
 It runs on Linux, macOS and Windows.
 
+https://github.com/user-attachments/assets/446c37c8-a609-484d-90c6-d7a28f6ee49a
+
 ## TL;DR
 
 1. **Install** pdb-print on the computer you work at ([Windows installer, Homebrew](#install)) or on a
@@ -49,7 +51,7 @@ real hardware, and which are implemented from the documentation only, is in [doc
 | Brother P-touch | USB, Network, Bluetooth Classic | PT-9500PC, PT-E550W, PT-P750W, PT-P710BT, PT-P900 series … | ✅ PT-9500PC |
 | Zebra (ZPL) | Network, USB, Bluetooth Classic, Serial | GK, GX, GC, ZD, ZP, ZT and ZQ series, LP2844-Z | ✅ GK420d (community) |
 | Zebra (EPL2) | USB, Network, Serial | LP/TLP 2824, 2844, 3842, 2722/2742 … | 🟡 not yet |
-| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | 🟡 not yet |
+| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | ✅ TDP-225 |
 | DYMO LabelWriter | USB, Network (550 Turbo, 5XL), Serial (330) | 330, 400, 450, 550 series, 4XL, 5XL | 🟡 not yet |
 | Bluetooth "cat printers" | Bluetooth LE | GB01–03, GT01, YT01, MX05–MX10 | ✅ MX10 |
 | Niimbot, Phomemo | Bluetooth LE, USB serial (B21S) | Niimbot B1, B21, D11, D110 …; Phomemo M02, M110, M200, D30 … | ✅ B21S |
