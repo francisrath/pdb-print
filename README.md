@@ -9,7 +9,9 @@ rasterises them at the printer's native resolution and sends them straight to yo
 the network, USB, serial or Bluetooth – crisp QR codes, exact sizes, no printer drivers or OS print dialogs.
 It runs on Linux, macOS and Windows.
 
-https://github.com/user-attachments/assets/446c37c8-a609-484d-90c6-d7a28f6ee49a
+[![pdb-print promo video (1:24) on YouTube](docs/images/promo-video.jpg)](https://youtu.be/O_KywNT4au4)
+
+Setting it up? Watch the [3-minute setup guide](https://youtu.be/nvtyrHoo1RQ).
 
 ## TL;DR
 
