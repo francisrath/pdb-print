@@ -53,7 +53,7 @@ real hardware, and which are implemented from the documentation only, is in [doc
 | Brother P-touch | USB, Network, Bluetooth Classic | PT-9500PC, PT-E550W, PT-P750W, PT-P710BT, PT-P900 series … | ✅ PT-9500PC |
 | Zebra (ZPL) | Network, USB, Bluetooth Classic, Serial | GK, GX, GC, ZD, ZP, ZT and ZQ series, LP2844-Z | ✅ GK420d (community) |
 | Zebra (EPL2) | USB, Network, Serial | LP/TLP 2824, 2844, 3842, 2722/2742 … | 🟡 not yet |
-| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | ✅ TDP-225 |
+| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT, Gprinter | ✅ TDP-225, GP-2120TF |
 | DYMO LabelWriter | USB, Network (550 Turbo, 5XL), Serial (330) | 330, 400, 450, 550 series, 4XL, 5XL | 🟡 not yet |
 | Bluetooth "cat printers" | Bluetooth LE | GB01–03, GT01, YT01, MX05–MX10 | ✅ MX10 |
 | Niimbot, Phomemo | Bluetooth LE, USB serial (B21S) | Niimbot B1, B21, D11, D110 …; Phomemo M02, M110, M200, D30 … | ✅ B21S |
@@ -408,12 +408,14 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 
 ### TSC and other TSPL printers
 
-TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). Only the TSC
-TDP-225 has been tested on a real printer (USB on macOS, 40×28 mm labels); the others are untested. Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
-Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. Apart from the TDP-225
-(USB id 1203:0160) they aren't recognised automatically (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
+TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT, Gprinter; every model in [docs/printers.md](docs/printers.md)). Only the TSC
+TDP-225 (USB on macOS, 40×28 mm labels) and the Gprinter GP-2120TF (USB, 40×30 mm labels) have been tested on a real printer; the others are untested. Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
+Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro, TDP-244 and GP-2120TF. Apart from the TDP-225
+(USB id 1203:0160) and the GP-2120TF (6868:0500) they aren't recognised automatically (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
-or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
+or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 and GP-2120TF take die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
+The GP-2120TF can't print the outer 1.5 mm at the left and 1 mm at the top of a label (its own Windows driver can't either):
+set `offset_mm` with `pdb-print printers calibrate <id>` and keep that margin blank in the Part-DB label profile.
 
 ```yaml
 - id: xprinter

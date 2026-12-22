@@ -410,7 +410,7 @@ Every model with its test status: [printers.md](printers.md).
 | `brother` | `ql`: QL-5xx…8xx and wide QL-10xx/11xx (QL-810W tested); `pt-cbp`: PT-9500PC (tested); `pt-raster`: PT-E550W, P750W, P710BT, P700, E500, P900 series | tcp, usb, bt (PT-P710BT/P910BT) | 32-byte status (media width/type, errors); network QLs over SNMP, since they don't answer status on 9100 | Brother Raster Command Reference; PT-9500PC CBP-RASTER reference |
 | `zpl` | Zebra desktops (GK420d community-tested), ZT industrial, ZQ mobile | tcp, usb, serial, bt (ZQ) | `~HS`; waits for the buffer to empty | Zebra ZPL II guide |
 | `epl` | EPL2-only LP/TLP 2824, 2844, 3842, 2722/2742 … | usb, tcp, serial | `^ee` over USB/serial; TCP is blind | Zebra EPL Programming Guide |
-| `tspl` | TSC and clones (Xprinter, Munbyn, iDPRT, HPRT) | usb, tcp, bt | `<ESC>!?` byte; waits for "printing" to clear | TSC TSPL/TSPL2 manual |
+| `tspl` | TSC and clones (Xprinter, Munbyn, iDPRT, HPRT, Gprinter) | usb, tcp, bt, serial | `<ESC>!?` byte; waits for "printing" to clear | TSC TSPL/TSPL2 manual |
 | `escpos` | REGO RG-MTP80B, generic 58/80 mm | bt, usb | `DLE EOT`; `GS r 1` after a job; `GS I` 66/67 (maker, model) to identify a USB printer | Epson ESC/POS reference |
 | `dymo` | `lw400`: LabelWriter 400/450 series, 4XL; `lw300`: 330; `lw550`: 550, 550 Turbo, 5XL | usb, serial (330), tcp (550 Turbo, 5XL) | `ESC A` byte, never confirms a finished label; 550: 32-byte `ESC A` with lock, the roll's SKU (NFC tag) and job state, confirms when it saw the job printing and then idle | DYMO LabelWriter 400/450 and 550 Technical References |
 | `cat` | `gb`: GB01–03, GT01, YT01, MX05–MX10 (MX10 tested) | ble | none | public cat-printer write-ups |

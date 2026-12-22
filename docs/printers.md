@@ -79,6 +79,12 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | ESCPOS-58 | Bluetooth Classic, USB | escpos/raster |  |
 | 🟡 | ESCPOS-80 | Bluetooth Classic, USB | escpos/raster |  |
 
+### Gprinter
+
+| Status | Model | Connections | Driver | Notes |
+|---|---|---|---|---|
+| ✅ community | GP-2120TF | USB, Serial | tspl | tested by @whc2001, 2026-12 (USB, 40×30 labels; #81). Can't print the outer 1.5 mm at the left and 1 mm at the top: set `offset_mm` and keep that margin in the label |
+
 ### HPRT
 
 | Status | Model | Connections | Driver | Notes |

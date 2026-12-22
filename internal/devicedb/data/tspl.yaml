@@ -1,5 +1,5 @@
 # TSPL/TSPL2 label printers (driver tspl): TSC and the clones that document TSPL. Every page goes as one BITMAP
-# (TSC TSPL/TSPL2 Programming Manual, rev. 2026/4/30). Only the TDP-225 has been tested on a real printer: dpi and
+# (TSC TSPL/TSPL2 Programming Manual, rev. 2026/4/30). Only the TDP-225 and the GP-2120TF have been tested on a real printer: dpi and
 # print width are from the manufacturer pages and manuals named per model (read 2026-11-20). head_pins is derived
 # from them (print width in mm × 8 or 12 dots/mm), not quoted. No product ids for these are in linux-usb.org usb.ids
 # (2026-06-26), and no manufacturer doc names an advertised Bluetooth name, so models are picked by hand (no match).
@@ -74,3 +74,9 @@ models:
   - {<<: *tspl4, id: HT300, vendor: HPRT, dialect: tspl, transports: [usb, tcp, bt], quirks: {cutter: true, darkness: true}}
   # untested. hprt.com N41 page: TSPL; USB; 108 mm.
   - {<<: *tspl4, id: N41, vendor: HPRT, dialect: tspl, transports: [usb]}
+  # Gprinter/Gainscha GP-2120TF brochure (#81): TSPL (label mode) + ESC/POS, USB, RS-232; 56 mm at 203 dpi. USB id
+  # read off @whc2001's printer (it answers no identify query). It can't print about 1.5 mm at the left and 1 mm at
+  # the top of a 40×30 label; the maker's own Windows driver leaves the same strips blank.
+  - {<<: *tspl4, id: GP-2120TF, vendor: Gprinter, dialect: tspl, head_pins: 448, transports: [usb, serial], match: {usb: ["6868:0500"]},
+     media: [label-51x25, label-40x30, label-40x28, label-38x25, label-32x25, label-25x13],
+     tested: community, tested_note: "tested by @whc2001, 2026-12 (USB, 40×30 labels; #81). Can't print the outer 1.5 mm at the left and 1 mm at the top: set `offset_mm` and keep that margin in the label"}
