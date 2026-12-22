@@ -415,7 +415,7 @@ Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-2
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
 or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 and GP-2120TF take die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
 The GP-2120TF can't print the outer 1.5 mm at the left and 1 mm at the top of a label (its own Windows driver can't either):
-set `offset_mm` with `pdb-print printers calibrate <id>` and keep that margin blank in the Part-DB label profile.
+measure the offset with the card from `pdb-print printers calibrate <id>`, save it as `offset_mm`, and keep that margin blank in the Part-DB label profile.
 
 ```yaml
 - id: xprinter
