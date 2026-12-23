@@ -117,7 +117,8 @@ func TestLint(t *testing.T) {
 
 func TestQLUSBMatches(t *testing.T) {
 	db := devicedb.Default()
-	for id, usb := range map[string]string{"QL-800": "04f9:209b", "QL-810W": "04f9:209c", "QL-820NWB": "04f9:209d"} {
+	for id, usb := range map[string]string{"QL-800": "04f9:209b", "QL-810W": "04f9:209c", "QL-820NWB": "04f9:209d",
+		"QL-500": "04f9:2015", "QL-550": "04f9:2016"} {
 		m, _ := db.Model(id)
 		if len(m.Match.USB) != 1 || m.Match.USB[0] != usb || m.Match.IEEE1284Model != id || !slices.Contains(m.Transports, "usb") {
 			t.Errorf("%s: %+v transports %v", id, m.Match, m.Transports)

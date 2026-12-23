@@ -34,6 +34,8 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | QL-1100 | USB | brother/ql |  |
 | 🟡 | QL-1110NWB | Network, USB | brother/ql |  |
 | 🟡 | QL-1115NWB | Network, USB | brother/ql |  |
+| 🟡 | QL-500 | USB | brother/ql |  |
+| 🟡 | QL-550 | USB | brother/ql |  |
 | 🟡 | QL-560 | USB | brother/ql |  |
 | 🟡 | QL-570 | USB | brother/ql |  |
 | ✅ community | QL-580N | Network, USB | brother/ql | tested by @MayNiklas, 2026-12 (TCP, SNMP v1 status; #89) |
@@ -237,7 +239,6 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 
 | | Printer | Why |
 |---|---|---|
-| ⏳ | Brother QL-500, QL-550 | No `ESC i A`/`ESC i K` commands; the QL-500 has no cutter. |
 | ⏳ | Brother QL-650TD | No `ESC i A`; compression only over the serial port. |
 | ⏳ | Brother QL-600 | Needs `ESC i a FF` after every job. |
 | ⏳ | Brother PT-D600 | Brother publishes no raster command reference for it. |

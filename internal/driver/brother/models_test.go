@@ -145,6 +145,60 @@ func TestQL700Legacy(t *testing.T) {
 	}
 }
 
+// The QL-500/550 have no ESC i A and no ESC i K, and the QL-500 no auto cutter (QL-500…1060N reference
+// p.4, 19–20). Without a "cut at end" flag, cutting after the last label is auto cut on the last page only.
+func TestQL500550Cut(t *testing.T) {
+	for _, tc := range []struct {
+		model, cut string
+		modes      []byte // the ESC i M byte of each page
+	}{
+		{"QL-500", "", []byte{0, 0}},
+		{"QL-500", "per_label", []byte{0, 0}}, // the web UI always sends a cut mode
+		{"QL-500", "last", []byte{0, 0}},
+		{"QL-550", "", []byte{0x40, 0x40}},
+		{"QL-550", "per_label", []byte{0x40, 0x40}},
+		{"QL-550", "last", []byte{0, 0x40}},
+		{"QL-550", "none", []byte{0, 0}},
+	} {
+		pages := []*image.Gray{testPage(306, 300), testPage(306, 300)}
+		b := encodeFor(t, tc.model, "dk-22210", pages, tc.cut)
+		for _, cmd := range []string{"\x1bia", "\x1biA", "\x1biK"} {
+			if bytes.Contains(b, []byte(cmd)) {
+				t.Errorf("%s cut %q: sent %q", tc.model, tc.cut, cmd)
+			}
+		}
+		// ESC i M is followed by the margin, then the first raster line: no M command either
+		var modes []byte
+		for _, part := range bytes.Split(b, []byte("\x1biM"))[1:] {
+			modes = append(modes, part[0])
+			if !bytes.HasPrefix(part[1:], []byte{0x1b, 'i', 'd', 35, 0, 'g', 0, 90}) {
+				t.Errorf("%s cut %q: after ESC i M: % x", tc.model, tc.cut, part[:10])
+			}
+		}
+		if !bytes.Equal(modes, tc.modes) {
+			t.Errorf("%s cut %q: modes % x, want % x", tc.model, tc.cut, modes, tc.modes)
+		}
+	}
+	// continuous labels are at least 25 mm (295 dots) long (p.9)
+	if n := len(qlLines(t, encodeFor(t, "QL-500", "dk-22210", []*image.Gray{testPage(306, 100)}, ""), false)); n != 295 {
+		t.Errorf("short label: %d lines, want 295", n)
+	}
+}
+
+// Both report model code 0x4F (p.12), so the status names the pair; the roll still resolves.
+func TestQL500550Status(t *testing.T) {
+	b := make([]byte, 32)
+	copy(b, []byte{0x80, 0x20, 'B', '0', 0x4f, '0'})
+	b[10], b[11] = 29, 0x0a
+	s, err := parseQLStatus(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Model != "QL-500/QL-550" || s.Code != driver.OK || s.Media == nil || s.Media.ID != "dk-22210" {
+		t.Errorf("status %+v, media %+v", s, s.Media)
+	}
+}
+
 // ptRasterPage reads one page of a pt-raster stream from its ESC i z: the print information,
 // the mode bytes and the raster lines unpacked to head width.
 func ptRasterPage(t *testing.T, b []byte, lineBytes int) (z, mode []byte, lines [][]byte, end byte, rest []byte) {
