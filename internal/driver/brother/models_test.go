@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,17 +219,25 @@ func TestQL600ModeReset(t *testing.T) {
 	}
 }
 
-// Both report model code 0x4F (p.12), so the status names the pair; the roll still resolves.
+// Both report model code 0x4F (p.12), so the status names the pair. The roll must come with the 720-pin
+// head's geometry, not a wide QL's: a full-width job on it has to encode.
 func TestQL500550Status(t *testing.T) {
-	b := make([]byte, 32)
-	copy(b, []byte{0x80, 0x20, 'B', '0', 0x4f, '0'})
-	b[10], b[11] = 29, 0x0a
-	s, err := parseQLStatus(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Model != "QL-500/QL-550" || s.Code != driver.OK || s.Media == nil || s.Media.ID != "dk-22210" {
-		t.Errorf("status %+v, media %+v", s, s.Media)
+	for id, width := range map[string]byte{"dk-22210": 29, "dk-22205": 62} {
+		b := make([]byte, 32)
+		copy(b, []byte{0x80, 0x20, 'B', '0', 0x4f, '0'})
+		b[10], b[11] = width, 0x0a
+		s, err := parseQLStatus(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		model, want := modelMedia(t, "QL-500", id)
+		if s.Model != "QL-500/QL-550" || s.Code != driver.OK || s.Media == nil || s.Media.ID != id || s.Media.OffsetPins != want.OffsetPins {
+			t.Fatalf("%s: status %+v, media %+v, want offset %d", id, s, s.Media, want.OffsetPins)
+		}
+		page := image.NewGray(image.Rect(0, 0, s.Media.PrintableWidthDots, 300)) // all black
+		if err := newQL(model, driver.Options{NoSNMP: true}).Encode(io.Discard, &driver.Job{Pages: []*image.Gray{page}, Media: s.Media}); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

@@ -417,6 +417,7 @@ func parseQLStatus(b []byte) (*driver.Status, error) {
 		s.Model = model.ID
 	case b[4] == 0x4f: // both send the same code, so neither claims it in the device database
 		s.Model = "QL-500/QL-550"
+		model, _ = devicedb.Default().Model("QL-500") // same head and rolls: never a wide QL's geometry
 	}
 	e1, e2 := b[8], b[9]
 	for _, e := range []struct {
