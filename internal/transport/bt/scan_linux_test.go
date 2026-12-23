@@ -19,6 +19,9 @@ func TestClassicDevices(t *testing.T) {
 		// no class (BlueZ's Class is optional), but it offers the serial port: Classic
 		"/org/bluez/hci0/dev_04": {"org.bluez.Device1": {"Address": v("AA:BB:CC:DD:EE:04"), "Name": v("RG-MTP80B"),
 			"UUIDs": v([]string{"00001101-0000-1000-8000-00805f9b34fb"})}},
+		// a dual-mode device advertising over LE at the same address
+		"/org/bluez/hci0/dev_05": {"org.bluez.Device1": {"Address": v("AA:BB:CC:DD:EE:05"), "Name": v("Dual"),
+			"Class": v(uint32(0x0680)), "AddressType": v("public"), "AdvertisingFlags": v([]byte{0x06})}},
 		// the same printer known to a second adapter: one row
 		"/org/bluez/hci1/dev_01": {"org.bluez.Device1": {"Address": v("aa:bb:cc:dd:ee:01"), "Name": v("RG-MTP80B"),
 			"Class": v(uint32(0x0680))}},
@@ -27,6 +30,7 @@ func TestClassicDevices(t *testing.T) {
 		{Name: "RG-MTP80B", Address: "AA:BB:CC:DD:EE:01", Class: 0x0680, SPP: true},
 		{Name: "Receipt", Address: "AA:BB:CC:DD:EE:02", Class: 0x0680},
 		{Name: "RG-MTP80B", Address: "AA:BB:CC:DD:EE:04", SPP: true},
+		{Name: "Dual", Address: "AA:BB:CC:DD:EE:05", Class: 0x0680, LE: true},
 	}
 	if got := classicDevices(objs); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)

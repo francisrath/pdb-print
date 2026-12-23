@@ -20,8 +20,8 @@ import (
 )
 
 func init() {
-	driver.Register("tspl", func(m *devicedb.Model, _ driver.Options) (driver.Driver, error) {
-		return &tspl{model: m, poll: 250 * time.Millisecond, notSeen: 2 * time.Second}, nil
+	driver.Register("tspl", func(m *devicedb.Model, o driver.Options) (driver.Driver, error) {
+		return &tspl{model: m, darkness: o.Darkness, poll: 250 * time.Millisecond, notSeen: 2 * time.Second}, nil
 	})
 }
 
@@ -43,11 +43,26 @@ const (
 
 type tspl struct {
 	model         *devicedb.Model
+	darkness      string        // light | normal | dark; "" leaves the printer's own density
 	poll, notSeen time.Duration // completion polling; tests shorten them
 }
 
 // dpm is the head's dots per mm (8 at 203 dpi, 12 at 300 dpi).
 func (d *tspl) dpm() float64 { return math.Round(float64(d.model.DPI) / 25.4) }
+
+// density is the DENSITY command for the configured darkness, or "" to leave the printer's stored density.
+// 0–15; 8 is TSC's usual factory setting.
+func (d *tspl) density() string {
+	switch d.darkness {
+	case "light":
+		return "DENSITY 4\r\n"
+	case "normal":
+		return "DENSITY 8\r\n"
+	case "dark":
+		return "DENSITY 12\r\n"
+	}
+	return ""
+}
 
 func mm(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
@@ -78,13 +93,14 @@ func (d *tspl) Encode(w io.Writer, job *driver.Job) error {
 		if m.Kind == devicedb.Continuous || length == 0 {
 			length, gap = float64(pg.Bounds().Dy())/d.dpm(), "0"
 		}
-		fmt.Fprintf(&b, "SIZE %s mm,%s mm\r\nGAP %s mm,0 mm\r\nDIRECTION 0,0\r\nREFERENCE 0,0\r\n", mm(m.WidthMM), mm(math.Round(length*10)/10), gap)
+		fmt.Fprintf(&b, "SIZE %s mm,%s mm\r\nGAP %s mm,0 mm\r\nDIRECTION 1,0\r\nREFERENCE 0,0\r\n", mm(m.WidthMM), mm(math.Round(length*10)/10), gap)
 		switch {
 		case job.Cut == "last" && cut != "" && i == len(job.Pages)-1:
 			b.WriteString("SET CUTTER BATCH\r\n")
 		case cut != "":
 			b.WriteString(cut + "\r\n")
 		}
+		b.WriteString(d.density())
 		b.WriteString("CLS\r\n")
 		appendBitmap(&b, pg, d.model.HeadPins)
 		b.WriteString("PRINT 1,1\r\n")

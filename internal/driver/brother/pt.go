@@ -36,10 +36,11 @@ var ptMediaTypes = map[byte]string{0x01: "laminated", 0x02: "lettering", 0x03: "
 type pt struct {
 	model *devicedb.Model
 	media []devicedb.Media
+	feed  int // feed dots per cross-feed dot: 2 in pt-raster high resolution, else 1
 }
 
 func newPT(m *devicedb.Model) *pt {
-	return &pt{model: m, media: devicedb.Default().MediaFor(m)}
+	return &pt{model: m, media: devicedb.Default().MediaFor(m), feed: 1}
 }
 
 func (d *pt) mediaForWidth(mm int) (devicedb.Media, bool) {
@@ -169,7 +170,7 @@ func (d *pt) validate(job *driver.Job) error {
 	if _, ok := d.cutBytes(job.Cut); job.Cut != "" && !ok {
 		return fmt.Errorf("unknown cut mode %q", job.Cut)
 	}
-	maxLines := d.model.Quirk("max_lines", 14173)
+	maxLines := d.model.Quirk("max_lines", 14173) * d.feed
 	for i, p := range job.Pages {
 		w, h := p.Bounds().Dx(), p.Bounds().Dy()
 		if w > m.PrintableWidthDots {

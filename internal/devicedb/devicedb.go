@@ -41,7 +41,13 @@ type Media struct {
 	// labels are drawn across the full tape and the unprintable edges trimmed); 0 = same.
 	WidthDots           int `yaml:"width_dots"`
 	PrintableLengthDots int `yaml:"printable_length_dots"` // 0 for continuous
-	DPI                 int `yaml:"dpi"`
+	// LengthDots is the whole label length in dots when longer than the printable length (die-cut
+	// labels whose ends the printer can't reach: the label is drawn 1:1, the ends trimmed); 0 = same.
+	LengthDots int `yaml:"length_dots"`
+	// EndDots is the blank the printer feeds at each end of a continuous label, inside its cut length
+	// (Brother QL: the ESC i d feed margin). The label is drawn 1:1 and its ends trimmed; 0 = none.
+	EndDots int `yaml:"-"`
+	DPI     int `yaml:"dpi"`
 	// OffsetPins are the unprinted head pins before the printable area.
 	OffsetPins int `yaml:"offset_pins"`
 	// EdgeMM is the unprintable edge per side across the media (guidance for label design).
@@ -49,6 +55,26 @@ type Media struct {
 	// GapMM is the gap between die-cut labels on the roll, for printers told the gap with the label size
 	// (TSPL, EPL); 0 = DefaultGapMM. Continuous media have none.
 	GapMM float64 `yaml:"gap_mm"`
+	// AnySize media (receipt paper) have no label size to match: a page that fits across the print
+	// area prints at true size, centred, its long side across when that fits.
+	AnySize bool `yaml:"any_size"`
+	// Codes are what a printer may report to name this roll: a DYMO 550's NFC SKU (S0722400, the EU number
+	// of a 99012 roll; the number in a dymo-<number> id matches without it), a Niimbot roll's RFID barcode.
+	Codes []string `yaml:"codes"`
+}
+
+// PrintableWidthMM is the width of the print area across the media, at the dots per mm the
+// renderer uses (WidthDots over WidthMM when set), so fitting and rendering agree.
+func (m *Media) PrintableWidthMM() float64 {
+	switch {
+	case m.PrintableWidthDots <= 0:
+		return m.WidthMM
+	case m.WidthDots > 0 && m.WidthMM > 0:
+		return float64(m.PrintableWidthDots) * m.WidthMM / float64(m.WidthDots)
+	case m.DPI > 0:
+		return float64(m.PrintableWidthDots) / float64(m.DPI) * 25.4
+	}
+	return m.WidthMM
 }
 
 // DefaultGapMM is the gap sent for die-cut media that don't give theirs: the common 3 mm. Gap-sensing
@@ -95,6 +121,7 @@ type Match struct {
 	HIModel       string   `yaml:"hi_model"`       // regexp on the model part of a Zebra ~HI reply
 	BLEName       string   `yaml:"ble_name"`       // regexp on the BLE advertised name
 	BTName        string   `yaml:"bt_name"`        // regexp on the Bluetooth Classic device name
+	ESCPOSID      string   `yaml:"escpos_id"`      // regexp on "maker model" from ESC/POS GS I 66 and 67
 }
 
 type Model struct {
@@ -112,6 +139,7 @@ type Model struct {
 	hiRe       *regexp.Regexp    // Match.HIModel, compiled at load
 	bleRe      *regexp.Regexp    // Match.BLEName, compiled at load
 	btRe       *regexp.Regexp    // Match.BTName, compiled at load
+	escposRe   *regexp.Regexp    // Match.ESCPOSID, compiled at load
 	Defaults   map[string]string `yaml:"defaults"`
 	// Tested says who printed with this model on real hardware: "maintainer", "community" or ""
 	// (implemented from the documentation, not tested yet). TestedNote says how and when.
@@ -270,6 +298,13 @@ func Load(fsys fs.FS) (*DB, error) {
 				}
 				m.btRe = re
 			}
+			if m.Match.ESCPOSID != "" {
+				re, err := regexp.Compile(m.Match.ESCPOSID)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s: model %s: bad escpos_id pattern: %w", base, m.ID, err))
+				}
+				m.escposRe = re
+			}
 			for _, k := range []string{"ble_service", "ble_write", "ble_notify"} {
 				switch v := m.Quirks[k].(type) {
 				case nil:
@@ -379,6 +414,16 @@ func (db *DB) Media(id string) (Media, bool) {
 	return m, ok
 }
 
+// MediaByCode finds the medium among the model's whose codes list code (case ignored).
+func (db *DB) MediaByCode(m *Model, code string) (Media, bool) {
+	for _, md := range db.MediaFor(m) {
+		if slices.ContainsFunc(md.Codes, func(c string) bool { return strings.EqualFold(c, code) }) {
+			return md, true
+		}
+	}
+	return Media{}, false
+}
+
 // MediaFor lists the media a model can print, in the model's order.
 // Media given in mm only (dpi 0, e.g. the die-cut label catalogue) get the model's dots.
 func (db *DB) MediaFor(m *Model) []Media {
@@ -393,7 +438,10 @@ func (db *DB) MediaFor(m *Model) []Media {
 func (db *DB) on(m *Model, id string) Media {
 	md := db.media[id]
 	if g, ok := db.geometry[geoKey{id, m.HeadPins}]; ok {
-		md.DPI, md.WidthDots, md.PrintableWidthDots, md.OffsetPins, md.EdgeMM = g.DPI, g.WidthDots, g.PrintableWidthDots, g.OffsetPins, g.EdgeMM
+		md.DPI, md.PrintableWidthDots, md.OffsetPins, md.EdgeMM = g.DPI, g.PrintableWidthDots, g.OffsetPins, g.EdgeMM
+		if g.WidthDots > 0 { // else the media's own (the whole width is the same on any head)
+			md.WidthDots = g.WidthDots
+		}
 		if g.PrintableLengthDots > 0 {
 			md.PrintableLengthDots = g.PrintableLengthDots
 		}
@@ -405,6 +453,11 @@ func (db *DB) on(m *Model, id string) Media {
 			md.PrintableWidthDots = min(md.PrintableWidthDots, m.HeadPins)
 		}
 		md.PrintableLengthDots = dots(md.LengthMM, m.DPI)
+	}
+	if md.Kind == Continuous && m.Driver == "brother" && m.Dialect == "ql" {
+		// the QL feeds this margin at each end of continuous tape: a label's cut length is its raster plus twice this
+		// (extra_end_dots: what a model was measured to feed beyond that at each end)
+		md.EndDots = m.Quirk("feed_margin", 35) + m.Quirk("extra_end_dots", 0)
 	}
 	return md
 }
@@ -478,6 +531,17 @@ func (db *DB) ModelByBTName(name string) (*Model, bool) {
 	for _, id := range db.ModelIDs() {
 		m := db.models[id]
 		if m.btRe != nil && name != "" && m.btRe.MatchString(name) {
+			return m, true
+		}
+	}
+	return nil, false
+}
+
+// ModelByESCPOSID finds a model from what an ESC/POS printer says it is: "maker model" ("REGO MTP80B").
+func (db *DB) ModelByESCPOSID(id string) (*Model, bool) {
+	for _, mid := range db.ModelIDs() {
+		m := db.models[mid]
+		if m.escposRe != nil && id != "" && m.escposRe.MatchString(id) {
 			return m, true
 		}
 	}

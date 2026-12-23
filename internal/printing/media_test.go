@@ -261,3 +261,22 @@ func TestMediaModelDefault(t *testing.T) {
 		t.Errorf("default outside media_allowed: got %q", got.ID)
 	}
 }
+
+// A Niimbot roll named by its RFID barcode: one in the device database is the medium (no `media:` needed),
+// another falls back to `media:` and, without it, the error names the barcode.
+func TestMediaNiimbotRoll(t *testing.T) {
+	s := service(t, nil)
+	m, _ := devicedb.Default().Model("B21S")
+	known, _ := devicedb.Default().MediaByCode(m, "03112116")
+	st := &driver.Status{Code: driver.OK, Media: &known}
+	if got, from, err := s.pickMedia(&config.Printer{ID: "p", Model: "B21S", Media: "auto"}, m, st); err != nil || got.ID != "niimbot-50x50" || from != FromPrinter {
+		t.Errorf("known roll: %q from %q, %v", got.ID, from, err)
+	}
+	unknown := &driver.Status{Code: driver.OK, Media: &devicedb.Media{ID: "unknown", Name: "Niimbot roll 09999999"}}
+	if got, from, err := s.pickMedia(&config.Printer{ID: "p", Model: "B21S", Media: "niimbot-50x30"}, m, unknown); err != nil || got.ID != "niimbot-50x30" || from != FromFallback {
+		t.Errorf("unknown roll: %q from %q, %v", got.ID, from, err)
+	}
+	if _, _, err := s.pickMedia(&config.Printer{ID: "p", Model: "B21S"}, m, unknown); err == nil || !strings.Contains(err.Error(), "unknown Niimbot roll 09999999") {
+		t.Errorf("unknown roll, no media: %v", err)
+	}
+}

@@ -19,7 +19,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 
 | Status | Model | Connections | Driver | Notes |
 |---|---|---|---|---|
-| ✅ maintainer | PT-9500PC | USB | brother/pt-cbp | USB on a Raspberry Pi and on Windows 11, 2026-11 |
+| ✅ maintainer | PT-9500PC | USB | brother/pt-cbp | USB on a Raspberry Pi and on Windows 11, 2026-11; USB on macOS, 2026-12 |
 | 🟡 | PT-E500 | USB | brother/pt-raster |  |
 | 🟡 | PT-E550W | Network, USB | brother/pt-raster |  |
 | 🟡 | PT-P700 | USB | brother/pt-raster |  |
@@ -36,12 +36,12 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | QL-1115NWB | Network, USB | brother/ql |  |
 | 🟡 | QL-560 | USB | brother/ql |  |
 | 🟡 | QL-570 | USB | brother/ql |  |
-| 🟡 | QL-580N | Network, USB | brother/ql |  |
+| ✅ community | QL-580N | Network, USB | brother/ql | tested by @MayNiklas, 2026-12 (TCP, SNMP v1 status; #89) |
 | 🟡 | QL-700 | USB | brother/ql |  |
 | 🟡 | QL-710W | Network, USB | brother/ql |  |
 | 🟡 | QL-720NW | Network, USB | brother/ql |  |
 | 🟡 | QL-800 | USB | brother/ql |  |
-| ✅ maintainer | QL-810W | Network, USB | brother/ql | TCP and SNMP status, 2026-10; USB on Linux and Windows 11, 2026-11 |
+| ✅ maintainer | QL-810W | Network, USB | brother/ql | TCP and SNMP status, 2026-10; USB on Linux, Windows 11 and macOS, 2026-11 (Windows 11 again, 2026-12) |
 | 🟡 | QL-820NWB | Network, USB | brother/ql |  |
 
 ### DYMO
@@ -59,6 +59,9 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | LabelWriter-4XL | USB | dymo/lw400 |  |
 | 🟡 | LabelWriter-Duo | USB | dymo/lw400 |  |
 | 🟡 | LabelWriter-Twin-Turbo | USB | dymo/lw400 |  |
+| 🟡 | LabelWriter-550 | USB | dymo/lw550 |  |
+| 🟡 | LabelWriter-550-Turbo | USB, Network | dymo/lw550 |  |
+| 🟡 | LabelWriter-5XL | USB, Network | dymo/lw550 |  |
 
 ### Generic
 
@@ -71,10 +74,10 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | MX05 | Bluetooth LE | cat/gb |  |
 | 🟡 | MX06 | Bluetooth LE | cat/gb |  |
 | 🟡 | MX08 | Bluetooth LE | cat/gb |  |
-| ✅ maintainer | MX10 | Bluetooth LE | cat/gb | Bluetooth LE on Linux, Windows and macOS, 2026-11 |
+| ✅ maintainer | MX10 | Bluetooth LE | cat/gb | Bluetooth LE on Linux, Windows and macOS, 2026-11 and 2026-12 |
 | 🟡 | YT01 | Bluetooth LE | cat/gb |  |
-| 🟡 | ESCPOS-58 | Bluetooth Classic | escpos/raster |  |
-| 🟡 | ESCPOS-80 | Bluetooth Classic | escpos/raster |  |
+| 🟡 | ESCPOS-58 | Bluetooth Classic, USB | escpos/raster |  |
+| 🟡 | ESCPOS-80 | Bluetooth Classic, USB | escpos/raster |  |
 
 ### HPRT
 
@@ -103,7 +106,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | Status | Model | Connections | Driver | Notes |
 |---|---|---|---|---|
 | 🟡 | B1 | Bluetooth LE | niimbot/b1 |  |
-| ✅ maintainer | B21S | Bluetooth LE, Serial | niimbot/b1 | Bluetooth LE on a Raspberry Pi and USB serial on macOS, 2026-11 (firmware 40.27 and 40.36) |
+| ✅ maintainer | B21S | Bluetooth LE, Serial | niimbot/b1 | Bluetooth LE on a Raspberry Pi and USB serial on macOS, 2026-11 (firmware 40.27 and 40.36); Bluetooth LE on Windows 11 and USB serial on Windows 11 and a Raspberry Pi, 2026-12 |
 | 🟡 | D101 | Bluetooth LE | niimbot/b1 |  |
 | 🟡 | B21 | Bluetooth LE | niimbot/b21 |  |
 | 🟡 | D11 | Bluetooth LE | niimbot/d11 |  |
@@ -135,7 +138,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 
 | Status | Model | Connections | Driver | Notes |
 |---|---|---|---|---|
-| ✅ maintainer | RG-MTP80B | Bluetooth Classic | escpos/raster | Bluetooth Classic on macOS, 2026-11. Some shops list it as RG-MLP80B. Darkness is the printer's own setting: it ignores ESC/POS density commands. Continuous paper only: set Paper Type to Normal (black-mark labels print in pieces) |
+| ✅ maintainer | RG-MTP80B | Bluetooth Classic, USB | escpos/raster | Bluetooth Classic and USB on macOS, Windows 11 and a Raspberry Pi, 2026-12. Some shops list it as RG-MLP80B. Darkness is the printer's own setting: it ignores ESC/POS density commands. Continuous paper only: set Paper Type to Normal (black-mark labels print in pieces) |
 
 ### TSC
 
@@ -144,7 +147,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | 🟡 | DA210 | USB, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | DA220 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
 | 🟡 | TC200 | USB, Network, Bluetooth Classic | tspl/tspl2 |  |
-| 🟡 | TDP-225 | USB, Network | tspl/tspl2 |  |
+| ✅ maintainer | TDP-225 | USB, Network | tspl/tspl2 | USB on macOS, 2026-12-18: test card on 40×28 labels |
 | 🟡 | TDP-244 | USB, Serial | tspl/tspl2 |  |
 | 🟡 | TDP-247 | USB, Network | tspl/tspl2 |  |
 | 🟡 | TE200 | USB, Bluetooth Classic | tspl/tspl2 |  |
@@ -251,7 +254,6 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 
 | | Printer | Why |
 |---|---|---|
-| ❌ | DYMO LabelWriter 5xx series | Labels are chip-locked and the protocol is undocumented. |
 | ❌ | Printers that only work through a vendor cloud app | There is no local connection to print over. |
 
 ## Test an untested printer

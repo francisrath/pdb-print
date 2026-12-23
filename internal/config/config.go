@@ -33,6 +33,10 @@ type Config struct {
 	Pdftoppm string `yaml:"pdftoppm,omitempty"`
 	// AgentID identifies this agent to Part-DB as a Remote Messenger client (a random UUID, generated once).
 	AgentID string `yaml:"agent_id,omitempty"`
+	// EnvPairingKey is the pairing key of the instance that PDB_PRINT_URL defines (a Docker agent
+	// without instances in the config): generated once, so Part-DB's print button stays connected
+	// across restarts. Saving an instance in the web UI moves it there.
+	EnvPairingKey string `yaml:"env_pairing_key,omitempty"`
 	// UpdateCheck: false stops the daily look at GitHub for a newer release (default on; the web UI
 	// and the log say when one is out).
 	UpdateCheck *bool `yaml:"update_check,omitempty"`
@@ -100,6 +104,39 @@ type Route struct {
 
 const KeyringService = "pdb-print"
 
+// Resolutions besides standard; both print twice the dots along the feed, under Brother's name for
+// each family.
+const (
+	ResolutionSuperfine = "superfine" // Brother QL: 300×600 dpi
+	ResolutionHigh      = "high"      // Brother P-touch: 180×360 or 360×720 dpi
+)
+
+// EffectiveResolution is the resolution p prints at: its own, or else the model's default (high on
+// the 180-dpi P-touch printers, whose standard resolution is too coarse for small text; standard
+// elsewhere). A model that can't load gives standard.
+func (p *Printer) EffectiveResolution() string {
+	if p.Resolution != "" {
+		return p.Resolution
+	}
+	if m, err := p.DeviceModel(); err == nil && m.QuirkBool("high_res_default") {
+		return ResolutionHigh
+	}
+	return "standard"
+}
+
+// ResolutionSupported reports whether model m prints at resolution r ("" and standard always).
+func ResolutionSupported(m *devicedb.Model, r string) bool {
+	switch r {
+	case "", "standard":
+		return true
+	case ResolutionSuperfine:
+		return m.QuirkBool("superfine")
+	case ResolutionHigh:
+		return m.QuirkBool("high_res")
+	}
+	return false
+}
+
 type Printer struct {
 	ID        string    `yaml:"id"`
 	Name      string    `yaml:"name"`
@@ -113,10 +150,11 @@ type Printer struct {
 	Rotate       string   `yaml:"rotate"` // auto (default) | 0 | 90 | 180 | 270
 	Cut          string   `yaml:"cut"`    // per_label | last (QL) | none | chain, half (PT); see config.example.yaml
 	Threshold    uint8    `yaml:"threshold"`
+	Resolution   string   `yaml:"resolution,omitempty"` // standard | superfine (QL) | high (P-touch) on supported models; default: EffectiveResolution
 	// SNMP (UDP 161) reports the loaded roll and errors; network QLs give no status on 9100.
 	SNMPCommunity string `yaml:"snmp_community,omitempty"` // default "public"
 	NoSNMP        bool   `yaml:"no_snmp,omitempty"`
-	// Darkness is the print density of models with quirk darkness (cat printers): light | normal | dark; "" = normal.
+	// Darkness is the print density of models with quirk darkness (cat printers, TSPL, …): light | normal | dark; "" = the default.
 	Darkness string `yaml:"darkness,omitempty"`
 	// BlackMarkMM is the thickness of the black marks on the back of die-cut media, for models with quirk
 	// black_mark; 0 (the default) = the printer finds labels by their gaps.
@@ -128,8 +166,8 @@ type Printer struct {
 	// for a printer whose print doesn't line up with the label's edges. Content moved past an edge is cut off.
 	// Found with the calibration label (setup wizard, or `pdb-print printers calibrate`).
 	Offset Offset `yaml:"offset_mm,omitempty"`
-	// AllowScaling prints labels whose size doesn't match the media by scaling them,
-	// instead of refusing with MEDIA_MISMATCH.
+	// AllowScaling prints labels whose size doesn't match the media scaled to its print area,
+	// instead of refusing with MEDIA_MISMATCH. Matching labels always print 1:1.
 	AllowScaling bool `yaml:"allow_scaling,omitempty"`
 	// Fixes picked from the setup wizard's test print, applied after rendering.
 	Mirror     bool `yaml:"mirror,omitempty"`      // flip left and right
@@ -308,10 +346,17 @@ func (c *Config) Instance(id string) (*Instance, error) {
 	return &cp, nil
 }
 
+// FromEnv reports whether PDB_PRINT_URL defines the instance: no instance is configured and the
+// variable is set.
+func (c *Config) FromEnv() bool {
+	return len(c.Instances) == 0 && os.Getenv("PDB_PRINT_URL") != ""
+}
+
 func (c *Config) findInstance(id string) (*Instance, error) {
 	switch {
-	case len(c.Instances) == 0 && os.Getenv("PDB_PRINT_URL") != "" && (id == "" || id == "env"):
-		in := &Instance{ID: "env", BaseURL: os.Getenv("PDB_PRINT_URL"), AllowHTTP: os.Getenv("PDB_PRINT_ALLOW_HTTP") == "1"}
+	case c.FromEnv() && (id == "" || id == "env"):
+		in := &Instance{ID: "env", BaseURL: os.Getenv("PDB_PRINT_URL"), AllowHTTP: os.Getenv("PDB_PRINT_ALLOW_HTTP") == "1",
+			PairingKey: c.EnvPairingKey}
 		if err := in.validate(); err != nil {
 			return nil, fmt.Errorf("PDB_PRINT_URL: %w", err)
 		}
@@ -410,6 +455,14 @@ func (p *Printer) validate() error {
 	}
 	if !slices.Contains(m.Transports, p.Transport.Kind) {
 		return fmt.Errorf("%s connects over %s, not transport kind %q", m.ID, strings.Join(m.Transports, " or "), p.Transport.Kind)
+	}
+	switch p.Resolution {
+	case "", "standard", ResolutionSuperfine, ResolutionHigh:
+		if !ResolutionSupported(m, p.Resolution) {
+			return fmt.Errorf("%s does not support %s resolution", m.ID, p.Resolution)
+		}
+	default:
+		return fmt.Errorf("resolution %q must be standard, superfine (Brother QL) or high (Brother P-touch)", p.Resolution)
 	}
 	for _, id := range append([]string{p.FallbackMedia()}, p.MediaAllowed...) {
 		if id != "" && !slices.Contains(m.Media, id) {

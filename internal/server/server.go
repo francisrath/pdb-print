@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/francisrath/pdb-print/assets"
+	"github.com/francisrath/pdb-print/internal/blecore"
 	"github.com/francisrath/pdb-print/internal/config"
 	"github.com/francisrath/pdb-print/internal/devicedb"
 	"github.com/francisrath/pdb-print/internal/discovery"
@@ -116,6 +117,8 @@ type Server struct {
 	setupPrints sync.WaitGroup // wizard test prints in progress
 	// Discover finds printers for the wizard (ip "" = USB, the LAN and Bluetooth); nil = discovery package.
 	Discover func(ctx context.Context, ip string) ([]discovery.Candidate, error)
+	// Identify asks an unknown printer what it is; nil = discovery.Identify.
+	Identify func(ctx context.Context, db *devicedb.DB, c discovery.Candidate) (discovery.Candidate, string, error)
 	// ScanWait is how long the wizard's printer page waits for a search before it shows "Searching…"
 	// (0 = 700 ms; tests set it longer so the page always has the result).
 	ScanWait time.Duration
@@ -428,7 +431,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		in = &cfg.Instances[0]
 	} else if env, err := cfg.Instance(""); err == nil {
 		// connected through PDB_PRINT_URL/PDB_PRINT_TOKEN; saving the form makes it permanent
-		in = &config.Instance{ID: env.ID, BaseURL: env.BaseURL}
+		in = &config.Instance{ID: env.ID, BaseURL: env.BaseURL, PairingKey: env.PairingKey}
 		data["FromEnv"] = true
 	}
 	if in == nil && len(cfg.Printers) == 0 && !r.URL.Query().Has("manual") {
@@ -572,7 +575,7 @@ func (s *Server) saveInstance(w http.ResponseWriter, r *http.Request) {
 		probe.Token = token
 		tok, err := partdb.FromInstance(&probe).TokenInfo(ctx)
 		if err != nil {
-			return nil, err
+			return nil, errors.New(partDBError(err))
 		}
 		if tok.Level > 1 {
 			warn = " (this token can do more than needed: a Read-Only token is enough)"
@@ -585,7 +588,11 @@ func (s *Server) saveInstance(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.instanceSaved(id)
 	}
-	s.redirect(w, r, "Connected to Part-DB"+warn, err)
+	if err != nil {
+		s.redirect(w, r, "Not connected to Part-DB", err)
+		return
+	}
+	s.redirect(w, r, "Connected to Part-DB"+warn, nil)
 }
 
 // connectURL is the link that connects Part-DB's Print button (Part-DB#1626) in this browser to
@@ -606,6 +613,11 @@ func (s *Server) putInstance(c *config.Config, baseURL, token string, allowHTTP 
 	}
 	in := &c.Instances[0]
 	in.BaseURL, in.AllowHTTP = baseURL, allowHTTP
+	if in.PairingKey == "" {
+		// an agent set up through PDB_PRINT_URL keeps its key: connected print buttons keep working
+		in.PairingKey = c.EnvPairingKey
+	}
+	c.EnvPairingKey = ""
 	if in.PairingKey == "" {
 		in.PairingKey = randomHex(32)
 	}
@@ -646,10 +658,14 @@ func (s *Server) instanceSaved(id string) {
 
 func (s *Server) rotateKey(w http.ResponseWriter, r *http.Request) {
 	err := s.update(func(c *config.Config) error {
-		if len(c.Instances) == 0 {
+		switch {
+		case len(c.Instances) > 0:
+			c.Instances[0].PairingKey = randomHex(32)
+		case c.FromEnv():
+			c.EnvPairingKey = randomHex(32)
+		default:
 			return errors.New("no Part-DB instance")
 		}
-		c.Instances[0].PairingKey = randomHex(32)
 		return nil
 	})
 	s.redirect(w, r, "New key: drag the bookmarklets to your bookmarks bar again", err)
@@ -688,6 +704,9 @@ func (s *Server) savePrinter(w http.ResponseWriter, r *http.Request) {
 				p.Threshold, p.SNMPCommunity, p.NoSNMP, p.AllowScaling = old.Threshold, old.SNMPCommunity, old.NoSNMP, old.AllowScaling
 				p.Mirror, p.UpsideDown, p.MediaAllowed, p.BlackMarkMM = old.Mirror, old.UpsideDown, old.MediaAllowed, old.BlackMarkMM
 				p.Offset = old.Offset
+				if m, err := p.DeviceModel(); err == nil && config.ResolutionSupported(m, old.Resolution) {
+					p.Resolution = old.Resolution // the form has no resolution field: a model without it falls back to standard
+				}
 				c.Printers[i] = p
 				return nil
 			}
@@ -851,13 +870,22 @@ func (s *Server) calibratePrinter(w http.ResponseWriter, r *http.Request) {
 	s.redirect(w, r, fmt.Sprintf("Offset of %s saved (x %+.1f, y %+.1f mm); calibration label %s", id, off.X, off.Y, resultText(res)), err)
 }
 
+// statusWait is how long a status read from the UI may take: wait, or for a BLE printer long enough to
+// search for it (blecore.OpenScan; some advertise rarely), connect and ask.
+func statusWait(p *config.Printer, wait time.Duration) time.Duration {
+	if p.Transport.Kind == "ble" {
+		return max(wait, blecore.OpenScan+15*time.Second)
+	}
+	return wait
+}
+
 func (s *Server) printerStatus(w http.ResponseWriter, r *http.Request) {
 	p, err := s.printer(r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), statusWait(p, 5*time.Second))
 	defer cancel()
 	st, err := s.Svc.Status(ctx, p)
 	switch {
@@ -922,6 +950,21 @@ func (s *Server) EnsureAgentID() (string, error) {
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 	return id, s.update(func(c *config.Config) error {
 		c.AgentID = id
+		return nil
+	})
+}
+
+// EnsureEnvPairingKey gives the instance that PDB_PRINT_URL defines a pairing key, once: without
+// one there is no connect link for Part-DB's print button and no bookmarklets. Nothing to do when
+// the config has instances (they carry their own key) or PDB_PRINT_URL is unset.
+func (s *Server) EnsureEnvPairingKey() error {
+	if cfg := s.config(); !cfg.FromEnv() || cfg.EnvPairingKey != "" {
+		return nil
+	}
+	return s.update(func(c *config.Config) error {
+		if c.FromEnv() && c.EnvPairingKey == "" {
+			c.EnvPairingKey = randomHex(32)
+		}
 		return nil
 	})
 }
@@ -1097,6 +1140,9 @@ func (s *Server) handoff(w http.ResponseWriter, r *http.Request) {
 			in = &cfg.Instances[i]
 		}
 	}
+	if env, err := cfg.Instance("env"); err == nil && cfg.FromEnv() && sameOrigin(env.BaseURL, src) {
+		in = env
+	}
 	profile, perr := strconv.Atoi(profileS)
 	switch {
 	case in == nil:
@@ -1157,7 +1203,8 @@ func (s *Server) checkSignature(key, msg, ts, sig string) string {
 	if sig == "" || key == "" {
 		return "This request is not signed by your bookmarklet or Part-DB print button."
 	}
-	if !hmac.Equal([]byte(sign(key, msg)), []byte(strings.ToLower(sig))) {
+	sig = strings.ToLower(sig) // one signature, one print: hex case doesn't make it a new link
+	if !hmac.Equal([]byte(sign(key, msg)), []byte(sig)) {
 		return "The signature doesn't match: after a key rotation, drag the bookmarklets again or reconnect Part-DB's print button."
 	}
 	t, err := strconv.ParseInt(ts, 10, 64)

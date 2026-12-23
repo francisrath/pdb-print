@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -493,6 +494,35 @@ func TestWizardIdentify(t *testing.T) {
 	wantRedirect(t, h.post("/setup/printer/identify", url.Values{"candidate": {"0"}, "host": {host}}), "/setup/printer")
 	if c := h.srv.local.Draft.Candidates[0]; c.ModelID != "GK420d" || c.Status != discovery.Supported {
 		t.Errorf("after identify: %+v", c)
+	}
+}
+
+// An unknown USB printer can be asked what it is (ESC/POS GS I), only the one the form names.
+func TestWizardIdentifyUSB(t *testing.T) {
+	h := newHarness(t)
+	h.srv.Discover = func(ctx context.Context, ip string) ([]discovery.Candidate, error) {
+		return []discovery.Candidate{{Kind: "usb", Device: "iokit:0x1", USBID: "0483:5720", Status: discovery.Unknown}}, nil
+	}
+	var asked []string
+	h.srv.Identify = func(ctx context.Context, db *devicedb.DB, c discovery.Candidate) (discovery.Candidate, string, error) {
+		asked = append(asked, c.Device)
+		m, _ := db.Model("RG-MTP80B")
+		c.Model, c.ModelID, c.Status = m, m.ID, discovery.Supported
+		return c, "REGO MTP80B", nil
+	}
+	h.do("GET", "/setup/", nil)
+	h.srv.local.Draft.Instance = &config.Instance{ID: "default", BaseURL: h.partdb.URL, Token: "tcp_test"} // step 1 done
+	body := h.do("GET", "/setup/printer", nil).Body.String()
+	if !strings.Contains(body, "Ask this printer what it is") || !strings.Contains(body, "doesn't speak ESC/POS may print") {
+		t.Fatalf("no identify button with warning: %s", body)
+	}
+	wantRedirect(t, h.post("/setup/printer/identify", url.Values{"candidate": {"0"}, "device": {"iokit:0x2"}}), "/setup/printer")
+	if len(asked) != 0 {
+		t.Fatal("identified a printer the form didn't name")
+	}
+	wantRedirect(t, h.post("/setup/printer/identify", url.Values{"candidate": {"0"}, "device": {"iokit:0x1"}}), "/setup/printer")
+	if c := h.srv.local.Draft.Candidates[0]; len(asked) != 1 || c.ModelID != "RG-MTP80B" || c.Status != discovery.Supported {
+		t.Errorf("after identify (%v): %+v", asked, c)
 	}
 }
 
@@ -1208,5 +1238,25 @@ func TestPrinterSearchInBackground(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Errorf("%d searches, want 1", n)
+	}
+}
+
+func TestPartDBErrorText(t *testing.T) {
+	dns := &url.Error{Op: "Get", URL: "https://partdb.invalid/api/tokens/current",
+		Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "partdb.invalid", IsNotFound: true}}}
+	refused := &url.Error{Op: "Get", URL: "https://192.0.2.1/api", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+	other := errors.New("unexpected HTTP 500 from the print agent API")
+	for _, c := range []struct {
+		name, got, want string
+	}{
+		{"partdb dns", partDBError(dns), "Couldn't find partdb.invalid. Check the address, and that it opens in a browser on this computer."},
+		{"partdb refused", partDBError(refused), "Couldn't reach Part-DB at that address. Check it opens in a browser on this computer."},
+		{"api dns", apiCheckError(dns), "Part-DB couldn't be reached just now, so it isn't known whether it can send print jobs to a print server."},
+		{"api other", apiCheckError(other), "Couldn't check whether this Part-DB can send print jobs to a print server: unexpected HTTP 500 from the print agent API."},
+		{"api none", apiCheckError(nil), ""},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, c.got, c.want)
+		}
 	}
 }

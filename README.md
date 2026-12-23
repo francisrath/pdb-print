@@ -9,6 +9,10 @@ rasterises them at the printer's native resolution and sends them straight to yo
 the network, USB, serial or Bluetooth – crisp QR codes, exact sizes, no printer drivers or OS print dialogs.
 It runs on Linux, macOS and Windows.
 
+[![pdb-print promo video (1:24) on YouTube](docs/images/promo-video.jpg)](https://youtu.be/O_KywNT4au4)
+
+Setting it up? Watch the [3-minute setup guide](https://youtu.be/nvtyrHoo1RQ).
+
 ## TL;DR
 
 1. **Install** pdb-print on the computer you work at ([Windows installer, Homebrew](#install)) or on a
@@ -45,15 +49,15 @@ real hardware, and which are implemented from the documentation only, is in [doc
 
 | Family | Connections | Models | Tested |
 |---|---|---|---|
-| Brother QL | Network, USB | QL-560 … QL-820NWB, wide QL-1050/1060N/1100/1110NWB/1115NWB | ✅ QL-810W |
+| Brother QL | Network, USB | QL-560 … QL-820NWB, wide QL-1050/1060N/1100/1110NWB/1115NWB | ✅ QL-810W, QL-580N (community) |
 | Brother P-touch | USB, Network, Bluetooth Classic | PT-9500PC, PT-E550W, PT-P750W, PT-P710BT, PT-P900 series … | ✅ PT-9500PC |
 | Zebra (ZPL) | Network, USB, Bluetooth Classic, Serial | GK, GX, GC, ZD, ZP, ZT and ZQ series, LP2844-Z | ✅ GK420d (community) |
 | Zebra (EPL2) | USB, Network, Serial | LP/TLP 2824, 2844, 3842, 2722/2742 … | 🟡 not yet |
-| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | 🟡 not yet |
-| DYMO LabelWriter | USB, Serial (330) | 330, 400, 450 series, 4XL | 🟡 not yet |
+| TSC and TSPL clones | USB, Network, Bluetooth Classic, Serial | TSC, Xprinter, Munbyn, iDPRT, HPRT | ✅ TDP-225 |
+| DYMO LabelWriter | USB, Network (550 Turbo, 5XL), Serial (330) | 330, 400, 450, 550 series, 4XL, 5XL | 🟡 not yet |
 | Bluetooth "cat printers" | Bluetooth LE | GB01–03, GT01, YT01, MX05–MX10 | ✅ MX10 |
 | Niimbot, Phomemo | Bluetooth LE, USB serial (B21S) | Niimbot B1, B21, D11, D110 …; Phomemo M02, M110, M200, D30 … | ✅ B21S |
-| ESC/POS receipt printers | Bluetooth Classic | REGO RG-MTP80B, generic 58/80 mm | ✅ RG-MTP80B |
+| ESC/POS receipt printers | Bluetooth Classic, USB | REGO RG-MTP80B, generic 58/80 mm | ✅ RG-MTP80B |
 
 ✅ tested on real hardware, 🟡 implemented from the documentation but not tested yet, ⏳ not supported
 yet, ❌ can't be supported. Every model with its status, the printers that aren't supported, and how to
@@ -141,14 +145,22 @@ docker run --rm --network host --stop-timeout 130 \
   -v pdb-print:/home/nonroot/.config/pdb-print \
   ghcr.io/francisrath/pdb-print:latest
 ```
-The image moved with the repository: it used to be `ghcr.io/francisrath/partdb-print-agent`, which
-gets no new releases. If you still run the old name, switch to `ghcr.io/francisrath/pdb-print`.
+The image moved with the repository: the old `ghcr.io/francisrath/partdb-print-agent` was removed with
+pdb-print 0.5.0. If you still run the old name, switch to `ghcr.io/francisrath/pdb-print`.
 On stop, the agent lets a print in progress finish (up to 2 minutes), hence `--stop-timeout 130`.
 The web UI binds loopback only, so `--network host` makes it reachable at `http://127.0.0.1:8631`
 on the host (and lets it find network printers). Until Part-DB is connected, the setup wizard is
 open to the network for a while: the code is in `docker logs`, and
 `docker exec <container> pdb-print pair` opens it again. In a container there is no OS keychain: the
 token is kept in the config file (0600). The container has no Bluetooth.
+
+Part-DB's Print button hands labels from your browser to the agent at `http://127.0.0.1:8631`, so
+it reaches a container only from a browser on the Docker host or through an SSH tunnel:
+`ssh -N -L 8631:127.0.0.1:8631 you@docker-host` (TrueNAS: turn on "Allow TCP Port Forwarding" in
+the SSH service). Then open `http://127.0.0.1:8631` and click "Connect Part-DB's print button to
+this agent" once in that browser; the tunnel has to be open whenever you print. This also works
+when Part-DB is set only through `PDB_PRINT_URL`/`PDB_PRINT_TOKEN`: the agent keeps its pairing key
+in the config file.
 
 **Anything else:** archives for macOS (universal) and Linux are on the
 [releases page](https://github.com/francisrath/pdb-print/releases).
@@ -212,7 +224,7 @@ signs each request with a per-install key, so other websites can't print through
 click. Part-DB may run anywhere: the agent fetches the label from Part-DB itself.
 
 Part-DB itself has a Print button and printer icons since
-[#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) (merged 2026-12-07, in the next Part-DB release).
+[#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) (in [Part-DB 2.22.0](https://github.com/Part-DB/Part-DB-server/releases/tag/v2.22.0) and newer).
 An admin first switches the feature on (it is off by default): System → Settings → Misc → Local print agent →
 "Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
 then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
@@ -251,16 +263,20 @@ it; to edit it by hand see `config.example.yaml`. Each printer names its `model`
 which picks the driver; a config with an unknown or missing model doesn't load. Part-DB's address and
 token can also come from `PDB_PRINT_URL` and `PDB_PRINT_TOKEN` (see `.env.example`).
 
-USB printers on Linux and Windows are found by `usb_id` (and `serial`, for two identical printers) at every
+USB printers on Linux, Windows and macOS are found by `usb_id` (and `serial`, for two identical printers) at every
 job, so replugging doesn't matter; `device: /dev/usb/lpN` works too on Linux. On Windows pdb-print uses the
 built-in "USB Printing Support" driver: no driver to install or swap, and the printer keeps its Windows print
 queue: Brother's own driver and software (P-touch Editor) can print between pdb-print jobs, just not at the
-same moment (the two jobs would mix). USB on macOS isn't
-supported yet. `mirror: true` and `upside_down: true` flip
+same moment (the two jobs would mix). On macOS USB goes through the helper `pdb-print-usb`, shipped next to
+`pdb-print` in the macOS archive and the Homebrew cask; it needs no driver and asks for no permission. macOS
+adds its own (driverless) print queue for some printers, such as the QL-810W; it and pdb-print take turns:
+a pdb-print job right after one of that queue's waits up to 15 s for the printer, then 5 s more while the printer
+finishes that label. That queue defaults
+to the smallest label size (12×12 mm on a QL), so pick the real size when you print through it. `mirror: true` and `upside_down: true` flip
 the printed image.
 
 `discover` only connects to the print port and asks SNMP; it never sends anything a printer could
-print. The Bluetooth search can make it take up to about 8 s; `--no-ble` skips it.
+print. The Bluetooth search can make it take up to about 20 s; `--no-ble` skips it.
 For a printer pdb-print doesn't support yet, `pdb-print report` writes a file to attach to a
 GitHub issue: discovery data, SNMP values and, with `--identify` (asks per printer, since a printer
 that doesn't understand a query may print it), the replies to each printer language's identify
@@ -300,15 +316,31 @@ works the same on every printer; what moves past an edge is cut off. `pdb-print 
 label: a frame on the label's very edge and a scale in the middle of each side with a bar every mm, the
 first on the edge. A lined-up print shows the whole frame and every scale's edge bar.
 
+### Labels print at true size
+
+A label prints 1:1: a 29×46 mm Part-DB profile comes out 29×46 mm, so barcodes and QR codes
+keep their size. Most printers can't print to the very edge of the media, and the label profile has to leave
+that margin clear: Brother DK rolls lose 1.5 mm each side (1.7 mm on the 102 mm rolls, 2 mm on DK-N55224),
+die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247), continuous DK tape 3 mm at each
+end too, 3.7 mm on the QL-810W (the QL feeds that blank before and after the print, within the label's length; the
+shortest continuous label is 18.6 mm, 20.2 mm on the QL-810W, 31 mm on the QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
+side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
+(`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
+margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.
+Receipt paper has no label size: any label that fits the print area (72 mm on 80 mm paper, 48 mm on 57 mm)
+prints at true size, centred, with its long side across when that fits, so a 29×46 mm label takes 29 mm of
+paper. One exception: DYMO labels wider than the LabelWriter 450's head (56.9 mm, e.g. 30256 at 58.7 mm) are still
+scaled to the head's width.
+
 ### The loaded roll decides the media
 
-For printers that report their roll (Brother QL and P-touch), swap a 29 mm roll for 12 mm and the next
+For printers that report their roll (Brother QL and P-touch, DYMO LabelWriter 550, Niimbot rolls pdb-print knows), swap a 29 mm roll for 12 mm and the next
 12 mm label prints, with no config change or restart. Each job's label size is checked against the roll:
 continuous tape needs one side of the label to match the tape width (±0.6 mm, any length), die-cut labels
 both sides (width ±0.6 mm, length ±1 mm), turned if needed. A label that doesn't fit is refused, and
 Part-DB shows why on its agents page, e.g.
 `MEDIA_MISMATCH: label is 29×46 mm (needs 29 mm tape), printer has dk-22214 (12 mm tape) loaded`
-(`allow_scaling: true` prints it scaled instead). `media:` in the config is only a fallback for when the
+(`allow_scaling: true` prints it scaled to the print area instead). `media:` in the config is only a fallback for when the
 printer doesn't report its roll (SNMP off, no status reply); `auto`, the default, means no fallback.
 `media_allowed: [dk-22210, dk-22214, dk-11204]` refuses other rolls. A roll seen in the last 30 s stands
 in when a status read says nothing. `pdb-print printers status ql810` and the web UI show
@@ -316,16 +348,19 @@ in when a status read says nothing. `pdb-print printers status ql810` and the we
 
 ### Brother QL
 
-Over the network (port 9100), or USB on Linux through the `usblp` driver (add the user to group `lp`) and on
-Windows.
+Over the network (port 9100), or USB on Linux through the `usblp` driver (add the user to group `lp`), on
+Windows and on macOS.
 On the network the agent reads the printer over SNMP (UDP 161) before each job: the loaded roll, errors
 (cover open, wrong media, empty) and, after sending, whether the label actually printed.
+`resolution: superfine` prints at 600 dpi along the tape (300 dpi across), for sharper small text, on the
+models that support it (QL-570, QL-580N, QL-700, QL-710W, QL-720NW and the QL-800 series). It prints noticeably slower,
+so it is off by default.
 
 ### Brother P-touch
 
 The PT-9500PC, and the newer P-touch printers (PT-E550W, PT-P750W, PT-P900 series …, see
 [docs/printers.md](docs/printers.md)), over USB (Linux through the `usblp` driver, add the user to group
-`lp`; Windows); the network models also over the network, the PT-P710BT and PT-P910BT over Bluetooth Classic. It reads the loaded tape and
+`lp`; Windows; macOS); the network models also over the network, the PT-P710BT and PT-P910BT over Bluetooth Classic. It reads the loaded tape and
 errors before each job, sends a batch label by label and waits for each to be printed. Labels print at
 true size: design the Part-DB profile at the full tape width and keep the unprintable edges clear (4.5 mm
 on 36 mm tape, about 1 mm on narrower tapes). Part-DB places label content over the whole page, so for
@@ -333,12 +368,15 @@ on 36 mm tape, about 1 mm on narrower tapes). Part-DB places label content over 
 `@page { margin: 0; } .page-inner { top: 5mm; left: 2mm; width: 46mm; height: 26mm; }`. The cutter sits
 ~25 mm past the print head, so by default the last label waits in the printer and comes out, cut, with the
 next print (or press the cut button); a batch on laminated tape comes out as one half-cut strip.
-`cut: per_label` feeds and cuts at once instead, at the cost of a blank leader per job. See
-`config.example.yaml`.
+`cut: per_label` feeds and cuts at once instead, at the cost of a blank leader per job.
+High resolution prints twice the dpi along the tape for sharper text and barcodes, at about half the speed:
+180×360 dpi on the PT-E550W, PT-P750W and PT-P710BT, where it is the default (`resolution: standard` turns it
+off), and 360×720 dpi on the PT-P900, PT-P900W and PT-P950NW with `resolution: high` (laminated tape only).
+See `config.example.yaml`.
 
 ### Zebra (ZPL)
 
-Over the network (port 9100) or USB (Linux, Windows), at 203 or 300 dpi; the mobile ZQ printers also over
+Over the network (port 9100) or USB (Linux, Windows, macOS), at 203 or 300 dpi; the mobile ZQ printers also over
 Bluetooth Classic (`kind: bt`, with the printer set to ZPL). Zebras don't report their label *width*,
 so set `media:` to the loaded size (`label-102x102` for 4×4", `label-102x152` for 4×6" …; `pdb-print media`
 lists them); the printer's reported label length is checked against it. Every label goes as one compressed
@@ -350,7 +388,7 @@ non-Zebra might print).
 ### Zebra EPL2 (LP/TLP 2824, 2844 …)
 
 Older Zebra/Eltron desktops that speak only EPL2: `model:` LP2824, TLP2824, LP2844, TLP2844, TLP3842 (300 dpi)
-and TLP2746e over USB (Linux, Windows) or their internal ZebraNet print server (TCP 9100); LP/TLP2722, LP/TLP2742 and
+and TLP2746e over USB (Linux, Windows, macOS) or their internal ZebraNet print server (TCP 9100); LP/TLP2722, LP/TLP2742 and
 TLP3742 only through an external ZebraNet PrintServer II (they have no USB). Models with "-Z" or "Plus" speak ZPL:
 use the Zebra (ZPL) section. **Untested**: written from Zebra's EPL Programming Guide, no EPL printer was at hand.
 
@@ -371,10 +409,10 @@ supported, and the serial-only LP/TLP 2622, LP 2443 and Strata aren't in the dev
 
 ### TSC and other TSPL printers
 
-TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). **None of them has
-been tested on a real printer yet.** Over USB (Linux, Windows), the network (port 9100) on models with Ethernet, or
-Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. They aren't recognised automatically
-(no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
+TSC printers and TSPL clones (Xprinter, Munbyn, iDPRT, HPRT; every model in [docs/printers.md](docs/printers.md)). Only the TSC
+TDP-225 has been tested on a real printer (USB on macOS, 40×28 mm labels); the others are untested. Over USB (Linux, Windows, macOS), the network (port 9100) on models with Ethernet, or
+Bluetooth Classic (`kind: bt`) on models with a Bluetooth serial option, or RS-232 ([`kind: serial`](#serial-printers-kind-serial)) on the TTP-244 Pro and TDP-244. Apart from the TDP-225
+(USB id 1203:0160) they aren't recognised automatically (no USB ids or Bluetooth names are published): pick the model by hand. TSPL printers don't report the loaded
 label, so set `media:` to it: a size `pdb-print media` lists for your model, die-cut (`label-102x152` for 4×6")
 or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-225 takes die-cut only). Die-cut labels are sent with the roll's gap (3 mm unless the label size gives another, e.g. 2 mm for `label-40x30`); the printer finds the exact gap itself.
 
@@ -385,6 +423,8 @@ or continuous (`continuous-102`/`-76`/`-57` on the 4" and 3" models; the 2" TDP-
   transport: {kind: tcp, host: 192.168.1.70}
   media: label-102x152
   # cut: per_label            # only with a cutter fitted: per_label | last | none (the printer keeps it)
+  # offset_mm: {x: 0, y: 0}   # nudge the print on the label (x right, y down); `pdb-print printers calibrate <id>` shows how far
+  # darkness: normal          # light | normal | dark: DENSITY 4 / 8 / 12; unset = the printer's own setting
 ```
 
 Every label goes as one bitmap. Status is the printer's one-byte answer to `<ESC>!?` (head open, paper out
@@ -395,24 +435,35 @@ media (`BLINE`) isn't supported yet.
 
 ### DYMO LabelWriter (USB)
 
-`model:` a DYMO LabelWriter 330/400/450 series or 4XL (`LabelWriter-450`, `LabelWriter-4XL` …; every model in
+`model:` a DYMO LabelWriter 330/400/450/550 series, 4XL or 5XL (`LabelWriter-450`, `LabelWriter-4XL` …; every model in
 [docs/printers.md](docs/printers.md)). They are USB printer-class devices, so they print
-over USB like the Brother printers: Linux's `usblp` (group `lp`) or Windows. The driver speaks DYMO's published raster
-protocol (LabelWriter 400/450 Series Technical Reference): one raster line per dot row at 300 dpi, `ESC L`
+over USB like the Brother printers: Linux's `usblp` (group `lp`), Windows or macOS. The driver speaks DYMO's published raster
+protocol (LabelWriter 400/450 Series Technical Reference; the 550 series below): one raster line per dot row at 300 dpi, `ESC L`
 set to the label length so the printer finds the next label, a short feed between labels and a feed to the
-tear bar after the last. DYMOs don't report which labels are loaded, so set `media:` to the roll's DYMO
+tear bar after the last. DYMOs before the 550 don't report which labels are loaded, so set `media:` to the roll's DYMO
 number (`dymo-99012`, `dymo-11354`, `dymo-30252`, `dymo-30256`, `dymo-1744907` on the 4XL …;
 `pdb-print media` lists them). When the printer answers the status byte (`ESC A`), it is read before and
 after a job to catch an empty roll or a jam; a printer that gives no status is sent the job blind, with no
-fault reported. DYMOs never report a finished label, so jobs end as "sent (unconfirmed)" either way. `darkness:
+fault reported. These DYMOs never report a finished label, so jobs end as "sent (unconfirmed)" either way. `darkness:
 light | normal | dark` sets the print density (not on the 330). No cutter: `cut` must be empty or `none`.
 The LabelWriter Duo shows up as two USB printers (labels and tape) with one USB id: use
 `device: /dev/usb/lpN` for the label side instead of `usb_id`. The Twin Turbo prints on the roll the
 printer picks.
 
+**LabelWriter 550 series** (`LabelWriter-550`, `LabelWriter-550-Turbo`, `LabelWriter-5XL`): another protocol,
+from DYMO's LabelWriter 550 Series Technical Reference. The 550 Turbo and 5XL also print over Ethernet
+(`transport: {kind: tcp, host: 192.168.1.61}`, port 9100). These printers only print genuine DYMO rolls: each
+roll carries an NFC tag that the printer reads, and a roll without one is refused
+(`MEDIA_MISMATCH: the printer doesn't accept this roll`). In return the printer reports the roll, so
+`media:` is only a fallback: the status names the roll's part number (EU `S0722400` or US `30252` style)
+and pdb-print picks the matching `dymo-…` media, as with the Brother printers. pdb-print takes the
+printer's lock before sending (waiting up to 30 s while another job prints; a printer that doesn't answer
+the lock request is sent the job blind, without the lock), then waits for the printer to go idle again. It
+reports "printed" only when it saw the job printing, otherwise "sent (unconfirmed)". The printer takes the
+label length from the roll, and warns when the roll is almost empty. `darkness` sets the print density (75 %, 100 % or 130 %).
+
 **Untested:** no DYMO printer was on hand; everything is built from DYMO's documents and checked against
-fakes. Not supported: the LabelWriter 5xx series (550, 550 Turbo, 5XL: chip-locked labels and another
-protocol), the SE450 (203 dpi, its own command set), the Duo's D1 tape side, and the
+fakes. Not supported: the SE450 (203 dpi, its own command set), the Duo's D1 tape side, and the
 serial-only LabelWriter 300/310/320 (no technical reference found). The 330s also print over their serial port
 (see [Serial printers](#serial-printers-kind-serial); line settings unverified, DYMO lists 115200 8N1).
 
@@ -499,8 +550,13 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
 - **Niimbot** (`driver: niimbot`): B1, B21, B21S, B21-PRO, B1-PRO (wide heads; labels across, e.g.
   `niimbot-50x30`), D11, D11S, D110, D11-H, B18 and D101 (narrow heads; labels lengthwise, so a 40×12 mm
   label is `niimbot-12x40`). They advertise `<model>-<serial>`. `darkness` sets the density. Some units
-  refuse rolls without Niimbot's RFID tag; the status shows how many labels the tag says are left and
-  the kind of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer. A B21S also
+  refuse rolls without Niimbot's RFID tag, since they count each label on it (a B21S fails such a job with
+  `MEDIA_MISMATCH`). The status shows how many labels the tag says are left, the kind of label (`type=transparent`, `with-gaps`, …), which the print sends to the printer, and the roll's barcode
+  (`roll 03112116`). The tag names no label size, so pdb-print looks the barcode up in its own list of about
+  640 barcodes, taken once from Niimbot's catalogue (`codes:` in `niimbot.yaml`; nothing is looked up at
+  print time). A roll it knows is used like a reported Brother roll, so `media: auto` is enough and a label
+  of the wrong size is refused. For a roll it doesn't know yet it prints on `media:` and
+  logs the barcode; please report it with the label size (`pdb-print report`) so it can be added. A B21S also
   prints over its USB-C cable, a USB serial port: `transport: {kind: serial, device: /dev/cu.usbmodem…}`
   on macOS (`/dev/ttyACM0` on Linux, `COM3` on Windows). That's the setup we recommend for a B21S that
   stays at a desk: about 4 s a label instead of 12 over Bluetooth, nothing to pair, and with the printer's
@@ -509,7 +565,10 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
   C-to-C cable, from a Mac or a USB-C charger: it printed, but the battery ran flat. It did charge from a
   USB-A port with an A-to-C cable, which is a common fix for USB-C gadgets that don't charge from USB-C: empty to
   full in about 2¼ hours (LED flashing red while charging, blue when full), and it stayed on overnight. When the
-  battery is empty the status says `LOW_BATTERY` and the printer refuses jobs.
+  battery is empty the status says `LOW_BATTERY` and the printer refuses jobs. If the serial port doesn't
+  appear (Windows lists no COM port, Linux no `ttyACM`), turn the USB-C plug over: our B21S only talked over
+  USB with the plug one way up. On a Raspberry Pi 3, don't let the B21S charge from the Pi's USB port: the
+  charging current made the Pi brown out; power the B21S separately or charge it first.
 - **Phomemo** (`driver: phomemo`): M02, M02S, M02-PRO, T02 (pocket printers, continuous paper), M110,
   M120, M200, M220, M221 (label printers; `darkness` sets the density), Q30 and D30, D35 (12 mm label
   makers, labels lengthwise: `phomemo-12x40`). The M200 and M220 advertise names we don't know yet:
@@ -520,16 +579,16 @@ projects, so treat them as experimental and report what happens (`pdb-print repo
   name: Desk B21S
   model: B21S
   transport: {kind: ble, name: B21S-H123456789}
-  media: niimbot-50x30
+  media: niimbot-50x30        # for rolls whose barcode pdb-print doesn't know yet
   darkness: normal            # light | normal | dark
 ```
 
 `pdb-print media` lists each model's label sizes. `pdb-print try` doesn't cover these yet.
 
-### Bluetooth Classic receipt printers (`kind: bt`)
+### Receipt printers (ESC/POS, `kind: bt` or `usb`)
 
-ESC/POS printers over Bluetooth Classic: `RG-MTP80B` (REGO, 80 mm paper, 576 dots; recognised by its
-Bluetooth name), or `ESCPOS-80` / `ESCPOS-58` for a generic 80 or 58 mm printer. They use the ESC/POS
+ESC/POS printers over Bluetooth Classic or USB: `RG-MTP80B` (REGO, 80 mm paper, 576 dots; recognised by its
+Bluetooth name, `RG-MTP80B…`, or REGO's label model `RG-MLP80B…`), or `ESCPOS-80` / `ESCPOS-58` for a generic 80 or 58 mm printer. They use the ESC/POS
 raster driver (`GS v 0`). The RG-MTP80B prints on 80 mm paper unless `media: paper-57` says a 57 mm roll is
 loaded (it sits centred in the holder, and so does the print); set `paper-80` or `paper-57` for the generic ones. Darkness is the printer's own setting: the RG-MTP80B ignores ESC/POS density commands. Use continuous paper with the printer's Paper Type set to Normal: in black-mark mode it splits each label into pieces whenever Bluetooth data pauses, and it has no page mode or stored graphics (`ESC L`, `GS ( L`) to avoid that.
 `feed_mm:` sets how much paper is fed after each label (default 18 mm), if yours tears off too short or long.
@@ -539,6 +598,17 @@ loaded (it sits centred in the holder, and so does the print); set `paper-80` or
   name: REGO
   model: RG-MTP80B
   transport: {kind: bt, address: "AA:BB:CC:DD:EE:FF", name: "RG-MTP80B", channel: 1}
+```
+
+Over USB the RG-MTP80B reports only a generic USB id (`0483:5720`, shared by many cheap printers) and no
+IEEE 1284 ID, so `discover` lists it as unknown. In the setup wizard, "Ask this printer what it is" sends
+the ESC/POS identify query (`GS I`); the REGO answers maker REGO, model MTP80B, and pdb-print then knows it.
+Or set the model by hand:
+
+```yaml
+- id: rego-usb
+  model: RG-MTP80B
+  transport: {kind: usb, usb_id: "0483:5720"}
 ```
 
 The address wins; with only `name`, pdb-print picks among the paired or known devices and refuses two
@@ -562,7 +632,7 @@ the job for the printer's own status). It shows online after it has been used
 recently: scans don't count, because the OS lists paired printers even when they are off.
 
 `discover` and the setup wizard list Classic printers too (`try` names them but can't test ESC/POS
-printers yet): the same ~8 s search, run alongside the BLE search (`--no-ble` skips both). A device is
+printers yet): an 8 s search, run alongside the 20 s BLE search (`--no-ble` skips both). A device is
 listed when its name matches a model or its Bluetooth class says printer (on Linux also an imaging device
 offering the serial port); phones, headphones and the like are not shown.
 

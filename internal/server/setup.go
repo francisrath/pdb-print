@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ import (
 	"github.com/francisrath/pdb-print/internal/partdb"
 	"github.com/francisrath/pdb-print/internal/printing"
 	"github.com/francisrath/pdb-print/internal/report"
+	usbports "github.com/francisrath/pdb-print/internal/transport/usb"
 )
 
 // Draft is a wizard session's setup until the printer is named and saved.
@@ -144,7 +147,7 @@ func (s *Server) setupPartDB(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			ok, err := partdb.FromInstance(cur).HasRemoteMessenger(ctx)
 			cancel()
-			d.NoAgentAPI, d.APIErr, d.APIChecked = err == nil && !ok, errText(err), true
+			d.NoAgentAPI, d.APIErr, d.APIChecked = err == nil && !ok, apiCheckError(err), true
 		}
 		http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 		return
@@ -182,7 +185,7 @@ func (s *Server) setupPartDBPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api, apiErr := c.HasRemoteMessenger(ctx)
-	d.Instance, d.NoAgentAPI, d.APIErr, d.APIChecked = &in, apiErr == nil && !api, errText(apiErr), true
+	d.Instance, d.NoAgentAPI, d.APIErr, d.APIChecked = &in, apiErr == nil && !api, apiCheckError(apiErr), true
 	d.Notes = []string{fmt.Sprintf("Connected to Part-DB as %s.", tok.User.Name)}
 	if tok.Level > 1 {
 		d.Notes = append(d.Notes, "This token can change data in Part-DB; a read-only token is enough. You can carry on, or create a read-only one and come back.")
@@ -190,11 +193,22 @@ func (s *Server) setupPartDBPost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 }
 
-func errText(err error) string {
-	if err == nil {
+// apiCheckError says why the wizard couldn't tell whether Part-DB can send print jobs, "" for none.
+func apiCheckError(err error) string {
+	switch {
+	case err == nil:
 		return ""
+	case unreachable(err):
+		return "Part-DB couldn't be reached just now, so it isn't known whether it can send print jobs to a print server."
 	}
-	return err.Error()
+	return "Couldn't check whether this Part-DB can send print jobs to a print server: " + err.Error() + "."
+}
+
+// unreachable: err is a failed lookup, a refused connection or a timeout, not an answer from Part-DB.
+func unreachable(err error) bool {
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || errors.As(err, &op) || errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err)
 }
 
 // partDBError says in plain words why Part-DB couldn't be reached.
@@ -205,8 +219,13 @@ func partDBError(err error) string {
 		return "This address starts with http://, so the token would travel unencrypted. Use your Part-DB's https:// address; if it really only has http://, tick “Allow plain http”."
 	case strings.Contains(msg, "401") || strings.Contains(msg, "403"):
 		return "Part-DB didn't accept the token. Copy it again from Part-DB: your user name (top right) → User settings → API tokens."
-	case strings.Contains(msg, "no such host") || strings.Contains(msg, "connection refused") || strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
-		return "Couldn't reach Part-DB at that address. Check it opens in a browser on this network. (" + msg + ")"
+	}
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return "Couldn't find " + dns.Name + ". Check the address, and that it opens in a browser on this computer."
+	case unreachable(err):
+		return "Couldn't reach Part-DB at that address. Check it opens in a browser on this computer."
 	}
 	return "That doesn't look like Part-DB: " + msg
 }
@@ -214,7 +233,7 @@ func partDBError(err error) string {
 // --- step 2: printer
 
 // scanWait is how long the printer page waits for a search before it shows "Searching…" and reloads
-// itself until the search is done (most searches take a few seconds: Bluetooth listens for 8 s).
+// itself until the search is done (Bluetooth listens for discovery.BLEScan).
 const scanWait = 700 * time.Millisecond
 
 func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
@@ -236,19 +255,20 @@ func (s *Server) setupPrinter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type row struct {
-		Index     int
-		C         discovery.Candidate
-		Supported bool
-		Where     string
-		Existing  string // name of a configured printer at this address
-		Current   bool   // the printer this session picked
-		Name      string
+		Index        int
+		C            discovery.Candidate
+		Supported    bool
+		Identifiable bool // the identify button is shown
+		Where        string
+		Existing     string // name of a configured printer at this address
+		Current      bool   // the printer this session picked
+		Name         string
 	}
 	var rows []row
 	for i, c := range d.Candidates {
 		cur := d.Printer.Model != "" && c.ModelID == d.Printer.Model &&
-			((c.Kind == "tcp" && d.Printer.Transport.Host == c.Host) || (d.Printer.Transport.Address != "" && btSame(d.Printer.Transport, c)) || (c.Kind == "usb" && d.Printer.Transport.Kind == "usb" && d.Printer.Transport.USBID == c.USBID && d.Printer.Transport.Serial == c.Serial && (c.USBID != "" || d.Printer.Transport.Device == c.Device)))
-		rows = append(rows, row{Index: i, C: c, Supported: c.Status == discovery.Supported, Where: where(c), Existing: s.existing(c), Current: cur, Name: c.Name()})
+			((c.Kind == "tcp" && d.Printer.Transport.Host == c.Host) || (d.Printer.Transport.Address != "" && btSame(d.Printer.Transport, c)) || (c.Kind == "serial" && d.Printer.Transport.Kind == "serial" && d.Printer.Transport.Device == c.Device) || (c.Kind == "usb" && d.Printer.Transport.Kind == "usb" && d.Printer.Transport.USBID == c.USBID && d.Printer.Transport.Serial == c.Serial && (c.USBID != "" || d.Printer.Transport.Device == c.Device)))
+		rows = append(rows, row{Index: i, C: c, Supported: c.Status == discovery.Supported, Identifiable: identifiable(c), Where: where(c), Existing: s.existing(c), Current: cur, Name: c.Name()})
 	}
 	s.setupPage(w, r, "setup-printer", 2, map[string]any{"Rows": rows})
 }
@@ -313,6 +333,8 @@ func where(c discovery.Candidate) string {
 	switch {
 	case c.Kind == "usb":
 		return "USB"
+	case c.Kind == "serial":
+		return "USB serial port " + c.Device
 	case config.Bluetooth(c.Kind):
 		return "Bluetooth " + c.Address
 	}
@@ -323,7 +345,7 @@ func where(c discovery.Candidate) string {
 func (s *Server) existing(c discovery.Candidate) string {
 	for _, p := range s.config().Printers {
 		t := p.Transport
-		if (c.Kind == "tcp" && t.Kind == "tcp" && t.Host == c.Host) || btSame(t, c) ||
+		if (c.Kind == "tcp" && t.Kind == "tcp" && t.Host == c.Host) || btSame(t, c) || (c.Kind == "serial" && t.Kind == "serial" && t.Device == c.Device) ||
 			(c.Kind == "usb" && t.Kind == "usb" && ((t.USBID != "" && t.USBID == c.USBID && t.Serial == c.Serial) || (t.Device != "" && t.Device == c.Device))) {
 			return cmp.Or(p.Name, p.ID)
 		}
@@ -379,10 +401,11 @@ func (s *Server) discover(ctx context.Context, ip string) (cs []discovery.Candid
 		defer close(btDone)
 		bt, note, _ = discovery.Bluetooth(ctx, db, discovery.Options{})
 	}()
-	usb, _ := discovery.USB(db, "") // not on Linux or Windows: no USB printers, not an error here
+	usb, _ := discovery.USB(db, "") // no USB support here (or no pdb-print-usb on macOS): no USB printers, not an error here
+	usb, _ = discovery.LinkSerial(db, usb, usbports.SerialPorts())
 	lan, err := discovery.Network(ctx, db, discovery.Options{Timeout: 15 * time.Second})
 	<-btDone
-	return append(append(usb, lan...), bt...), note, err
+	return append(append(usb, lan...), discovery.PreferWired(usb, bt)...), note, err
 }
 
 func (s *Server) setupPrinterPost(w http.ResponseWriter, r *http.Request) {
@@ -400,6 +423,8 @@ func (s *Server) setupPrinterPost(w http.ResponseWriter, r *http.Request) {
 		p.Transport = config.Transport{Kind: "tcp", Host: c.Host, Port: c.Port}
 	case config.Bluetooth(c.Kind):
 		p.Transport = config.Transport{Kind: c.Kind, Address: c.Address, Name: cmp.Or(c.BLEName, c.BTName)}
+	case c.Kind == "serial":
+		p.Transport = config.Transport{Kind: "serial", Device: c.Device}
 	case c.USBID != "":
 		p.Transport = config.Transport{Kind: "usb", USBID: c.USBID, Serial: c.Serial}
 	default:
@@ -429,24 +454,35 @@ func (s *Server) setupProbe(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
 }
 
-// setupIdentify asks an unknown network printer what it is (Zebra ~HI), after the user pressed
-// the button that warns about it.
+// setupIdentify asks an unknown printer what it is (network: Zebra ~HI, USB: ESC/POS GS I), after the
+// user pressed the button that warns about it.
 func (s *Server) setupIdentify(w http.ResponseWriter, r *http.Request) {
 	_, d, unlock := lockDraft(r)
 	defer unlock()
 	i, err := strconv.Atoi(r.FormValue("candidate"))
-	// the host too: the list may have changed since the page was shown, and the consent was for this printer
-	if err == nil && i >= 0 && i < len(d.Candidates) && d.Candidates[i].Kind == "tcp" && d.Candidates[i].Host == r.FormValue("host") {
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		c, _, err := discovery.Identify(ctx, devicedb.Default(), d.Candidates[i])
+	// the host or device too: the list may have changed since the page was shown, and the consent was for this printer
+	if err == nil && i >= 0 && i < len(d.Candidates) && identifiable(d.Candidates[i]) &&
+		d.Candidates[i].Host == r.FormValue("host") && d.Candidates[i].Device == r.FormValue("device") {
+		identify := s.Identify
+		if identify == nil {
+			identify = discovery.Identify
+		}
+		// USB on macOS: the helper may first wait up to 20 s for macOS's own print queue
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		c, _, err := identify(ctx, devicedb.Default(), d.Candidates[i])
 		cancel()
 		d.Candidates[i] = c
 		if err != nil {
-			d.Notes = []string{fmt.Sprintf("%s: %v", c.Host, err)}
+			d.Notes = []string{fmt.Sprintf("%s: %v", cmp.Or(c.Host, c.Device), err)}
 		}
 		d.Candidates = sortCandidates(d.Candidates)
 	}
 	http.Redirect(w, r, "/setup/printer", http.StatusSeeOther)
+}
+
+// identifiable: an unknown printer Identify can ask (network or USB).
+func identifiable(c discovery.Candidate) bool {
+	return c.Status != discovery.Supported && c.ModelID == "" && (c.Kind == "tcp" || c.Kind == "usb")
 }
 
 // --- step 3: test print
@@ -572,7 +608,11 @@ func (s *Server) setupPrint(ctx context.Context, d *Draft, src printing.Source) 
 	p := &d.Printer
 	d.Printed = false // only a label printed with the current settings counts
 	if p.Media == "" {
-		sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		wait := 5 * time.Second
+		if p.Transport.Kind == "usb" { // on macOS the helper waits up to 15 s (+5 s) for macOS's own print queue
+			wait = 25 * time.Second
+		}
+		sctx, cancel := context.WithTimeout(ctx, statusWait(p, wait))
 		st, err := s.Svc.Status(sctx, p)
 		cancel()
 		switch {

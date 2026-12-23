@@ -178,7 +178,7 @@ func Run(ctx context.Context, o Options) (*Report, error) {
 		if c.Kind == "tcp" {
 			where = net.JoinHostPort(c.Host, o.Port)
 			r.query(where, "snmp printer-mib", "", func() (string, error) {
-				st, err := snmp.Query(ctx, c.Host, "public", time.Second)
+				st, err := (&snmp.Client{Host: c.Host, Timeout: time.Second}).Query(ctx)
 				return fmt.Sprintf("%+v", st), err
 			})
 		}

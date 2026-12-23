@@ -1,4 +1,5 @@
-// Package usb is the USB printer-class transport: Linux usblp (/dev/usb/lpN), Windows usbprint.sys.
+// Package usb is the USB printer-class transport: Linux usblp (/dev/usb/lpN), Windows usbprint.sys,
+// macOS through the helper pdb-print-usb.
 package usb
 
 import (
@@ -22,7 +23,9 @@ func init() {
 	})
 }
 
-const pollInterval = 50 * time.Millisecond
+// pollInterval is the wait after an empty read. Short: the RG-MTP80B sends 3 to 40 empty packets before an
+// answer and usblp returns one per read, so at 50 ms a print confirmation took up to 5 s (Pi 3, 2026-12-10).
+const pollInterval = 2 * time.Millisecond
 
 type Transport struct {
 	Device      string        // /dev/usb/lp0 (Windows: \\?\USB#… path); looked up from USBID (+ Serial) at each Open when set
@@ -42,7 +45,7 @@ func (t *Transport) Kind() string { return "usb" }
 func (t *Transport) Open(ctx context.Context) error {
 	open := t.OpenFile
 	if open == nil {
-		open = openPrinter
+		open = func(device string) (io.ReadWriteCloser, error) { return openPrinter(ctx, device) }
 	}
 	if t.USBID != "" { // a replugged printer may come back as another device
 		dev, err := Find(t.Sysfs, t.USBID, t.Serial)

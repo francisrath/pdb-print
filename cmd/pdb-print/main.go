@@ -46,6 +46,7 @@ import (
 	"github.com/francisrath/pdb-print/internal/source/hotfolder"
 	"github.com/francisrath/pdb-print/internal/telemetry"
 	"github.com/francisrath/pdb-print/internal/transport/serial"
+	"github.com/francisrath/pdb-print/internal/transport/usb"
 	"github.com/francisrath/pdb-print/internal/update"
 	"github.com/francisrath/pdb-print/internal/wininstall"
 )
@@ -442,6 +443,9 @@ func (a *app) serve(ctx context.Context, args []string) error {
 			defer close(folderDone)
 			_ = folder.Run(ctx)
 		}()
+	}
+	if err := srv.EnsureEnvPairingKey(); err != nil {
+		a.log.Warn("no connect link for Part-DB's print button: can't save the pairing key", "err", err)
 	}
 	jobsDone := a.startAgentJobs(ctx, srv)
 	stats := &telemetry.Sender{Store: srv.Stats, Version: appVersion(), Config: srv.Config, AgentAPI: jobsDone.hasAPI, Log: a.log,
@@ -898,7 +902,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 	fs.Var(&subnets, "subnet", "network to scan, e.g. 192.168.1.0/24 (repeatable; default: this computer's networks, each at most a /24)")
 	noUSB := fs.Bool("no-usb", false, "skip USB and serial ports")
 	noNet := fs.Bool("no-network", false, "skip the network")
-	noBLE := fs.Bool("no-ble", false, "skip the Bluetooth search (~8 s)")
+	noBLE := fs.Bool("no-ble", false, "skip the Bluetooth search (~20 s)")
 	port := fs.Int("port", 9100, "print port to look for")
 	timeout := fs.Duration("timeout", 300*time.Millisecond, "connect timeout per address")
 	if _, err := parse(fs, args); err != nil {
@@ -913,14 +917,14 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 		o.Subnets = append(o.Subnets, p)
 	}
 	db := devicedb.Default()
-	// Bluetooth listens for 8 s alongside the network scan; an early return stops it
+	// Bluetooth listens for discovery.BLEScan alongside the network scan; an early return stops it
 	var bleFound []discovery.Candidate
 	var bleNote string
 	bleDone := make(chan struct{})
 	if *noBLE {
 		close(bleDone)
 	} else {
-		fmt.Fprintln(os.Stderr, "Searching for Bluetooth printers (8 s)…")
+		fmt.Fprintf(os.Stderr, "Searching for Bluetooth printers (%d s)…\n", int(discovery.BLEScan.Seconds()))
 		bctx, cancel := context.WithCancel(ctx)
 		defer func() { cancel(); <-bleDone }()
 		go func() {
@@ -934,6 +938,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "usb:", err)
 		}
+		cs, _ = discovery.LinkSerial(db, cs, usb.SerialPorts())
 		found = append(found, cs...)
 	}
 	if !*noNet {
@@ -944,7 +949,7 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 		found = append(found, cs...)
 	}
 	<-bleDone
-	found = append(found, bleFound...)
+	found = append(found, discovery.PreferWired(found, bleFound)...)
 	if len(found) == 0 {
 		fmt.Fprintln(w, "no printers found")
 	} else {
@@ -953,7 +958,8 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 	if bleNote != "" {
 		fmt.Fprintln(w, "\n"+bleNote)
 	}
-	if ports := serial.Ports(); len(ports) > 0 && !*noUSB {
+	ports := discovery.OtherPorts(found, serial.Ports())
+	if len(ports) > 0 && !*noUSB {
 		printSerialPorts(w, ports)
 	}
 	return nil
@@ -961,9 +967,9 @@ func discover(ctx context.Context, args []string, w io.Writer, scans discovery.O
 
 // printSerialPorts lists serial ports: nothing says what is plugged in, so the user picks the model.
 func printSerialPorts(w io.Writer, ports []string) {
-	fmt.Fprintln(w, "\nSerial ports (pdb-print can't tell what is connected: set model and baud yourself):")
+	fmt.Fprintln(w, "\nSerial ports (pdb-print can't tell what is connected: set model, and baud if the printer isn't at 9600):")
 	for _, p := range ports {
-		fmt.Fprintf(w, "  %s\n     transport: {kind: serial, device: %q, baud: 9600}\n", p, p)
+		fmt.Fprintf(w, "  %s\n     transport: {kind: serial, device: %q}\n", p, p)
 	}
 }
 
@@ -981,7 +987,10 @@ func printCandidates(w io.Writer, found []discovery.Candidate) {
 			addr = c.Address
 		}
 		fmt.Fprintf(w, "%-4s %-22s %-28s %s\n", c.Kind, addr, c.Name(), c.Status)
-		if c.Status != discovery.Unknown {
+		switch {
+		case c.Note != "":
+			fmt.Fprintf(w, "     model: %s\n     %s\n", c.ModelID, c.Note)
+		case c.Status != discovery.Unknown:
 			fmt.Fprintf(w, "     model: %s\n     %s\n", c.ModelID, discovery.TransportLine(c))
 		}
 	}

@@ -248,6 +248,7 @@ instances:                         # the Part-DB to fetch labels from
     # token: kept in the OS keychain; in the file (0600) only where there is none (Docker, headless)
     # pairing_key: signs bookmarklet handoffs
 agent_id: 3f0c…                    # random UUID, the Remote Messenger client id; stable across token changes
+# env_pairing_key: the pairing key when only PDB_PRINT_URL/PDB_PRINT_TOKEN name Part-DB (Docker)
 
 printers:
   - id: ql810
@@ -280,7 +281,7 @@ geometry, print area and offsets, unprintable edges and the models that take it.
 
 | Part-DB (`LabelOptions`) | Agent use |
 |---|---|
-| `width`, `height` (mm) = PDF page size | Matched against the loaded media. Continuous: one side must be the tape width (±0.6 mm); that side becomes cross-feed and the page is turned if needed (`rotate: auto`), the other side is the length. Die-cut: width ±0.6 mm and length ±1 mm. A label that doesn't fit is refused with `MEDIA_MISMATCH`, unless `allow_scaling: true`. |
+| `width`, `height` (mm) = PDF page size | Matched against the loaded media. Continuous: one side must be the tape width (±0.6 mm); that side becomes cross-feed and the page is turned if needed (`rotate: auto`), the other side is the length. Die-cut: width ±0.6 mm and length ±1 mm. Receipt paper: any page with a side within the print area. A label that doesn't fit is refused with `MEDIA_MISMATCH`, unless `allow_scaling: true`. |
 | `supported_element` | Validates the handoff's element type. |
 | `lines`, `additional_css`, barcode and picture types | Opaque; rendered by Part-DB. |
 
@@ -304,8 +305,11 @@ protocol fields, stored as reported without interpretation.
 PDF ──► PDFium (wasm) or pdftoppm ──► page at exact head dots ──► threshold ──► rotate / mirror ──► trim to print area ──► driver
 ```
 
-1. **Size the target exactly.** Cross-feed dots = media width × model dpi, clamped to the printable dots
-   (QL 29 mm → 306); the feed axis likewise, or the page's aspect ratio on continuous media. The page is
+1. **Size the target exactly, 1:1.** Cross-feed dots = the whole media width × model dpi (QL 29 mm → 343);
+   the feed axis likewise, or the page's aspect ratio on continuous media. A page scaled because it doesn't
+   match (`allow_scaling`) is fitted to the print area instead (QL 29 mm → 306). Receipt paper (`any_size`
+   media) takes any page that fits its print area at true size, centred, long side across when it fits
+   (29×46 mm on 80 mm paper → 368×232). The page is
    rendered straight to that size, never rendered large and resampled, because resampling smears QR
    modules.
 2. **No anti-aliasing** (PDFium's no-smooth text/image/path flags, plus print mode), so barcodes stay
@@ -313,8 +317,9 @@ PDF ──► PDFium (wasm) or pdftoppm ──► page at exact head dots ──
 3. **Threshold** to pure black/white (configurable `threshold`). No dithering.
 4. **Orientation:** `rotate: auto` per §5.2, else explicit; `mirror` and `upside_down` on top (set by the
    setup wizard's test print).
-5. **Print area:** on tape with unprintable edges the label is rendered at full width and the edges are
-   trimmed, with a warning in the job result when ink was lost.
+5. **Print area:** on media with unprintable edges (DK rolls, TZe tape, receipt paper) and die-cut labels
+   with unprintable ends (DK) the label is rendered at full size and the edges and ends are trimmed, with a
+   warning in the job result when ink was lost. The label profile leaves that margin clear.
 6. **Limits:** 10 MB per PDF, 500 pages, 256 MiB of raster per call.
 7. **Engines:** PDFium runs in wazero, compiled once and cached on amd64/arm64. On 32-bit ARM wazero only
    interprets (minutes per label on a Pi 1), so `pdftoppm: auto` runs poppler's `pdftoppm` as a process
@@ -372,13 +377,13 @@ Every model with its test status: [printers.md](printers.md).
 | `zpl` | Zebra desktops (GK420d community-tested), ZT industrial, ZQ mobile | tcp, usb, serial, bt (ZQ) | `~HS`; waits for the buffer to empty | Zebra ZPL II guide |
 | `epl` | EPL2-only LP/TLP 2824, 2844, 3842, 2722/2742 … | usb, tcp, serial | `^ee` over USB/serial; TCP is blind | Zebra EPL Programming Guide |
 | `tspl` | TSC and clones (Xprinter, Munbyn, iDPRT, HPRT) | usb, tcp, bt | `<ESC>!?` byte; waits for "printing" to clear | TSC TSPL/TSPL2 manual |
-| `escpos` | REGO RG-MTP80B, generic 58/80 mm | bt | `DLE EOT`; `GS r 1` after a job | Epson ESC/POS reference |
-| `dymo` | `lw400`: LabelWriter 400/450 series, 4XL; `lw300`: 330 | usb, serial (330) | `ESC A` byte; never confirms a finished label | DYMO LabelWriter 400/450 Technical Reference |
+| `escpos` | REGO RG-MTP80B, generic 58/80 mm | bt, usb | `DLE EOT`; `GS r 1` after a job; `GS I` 66/67 (maker, model) to identify a USB printer | Epson ESC/POS reference |
+| `dymo` | `lw400`: LabelWriter 400/450 series, 4XL; `lw300`: 330; `lw550`: 550, 550 Turbo, 5XL | usb, serial (330), tcp (550 Turbo, 5XL) | `ESC A` byte, never confirms a finished label; 550: 32-byte `ESC A` with lock, the roll's SKU (NFC tag) and job state, confirms when it saw the job printing and then idle | DYMO LabelWriter 400/450 and 550 Technical References |
 | `cat` | `gb`: GB01–03, GT01, YT01, MX05–MX10 (MX10 tested) | ble | none | public cat-printer write-ups |
-| `niimbot` | `b1`, `b21`, `d11`, `d110`, `v4`: B1, B21, B21S (tested), B18, D11, D110, D101, Pro models | ble, serial (B21S USB) | heartbeat (cover, paper, battery), RFID roll info; print-end confirmation | niimbluelib (MIT), printers.niim.blue (facts only) |
+| `niimbot` | `b1`, `b21`, `d11`, `d110`, `v4`: B1, B21, B21S (tested), B18, D11, D110, D101, Pro models | ble, serial (B21S USB) | heartbeat (cover, paper, battery), RFID roll info (barcode → media via `codes:`, label kind, labels left); print-end confirmation | niimbluelib (MIT), printers.niim.blue (facts only) |
 | `phomemo` | `m02`, `m110`, `d30`: M02/T02, M110–M221, Q30, D30/D35 | ble | paper and cover replies; counts printed pages | MIT/Apache projects; phomemo-tools (GPL) never read |
 
-Not supported: DYMO LabelWriter 5xx (chip-locked labels), DYMO LabelManager, office printers and the OS
+Not supported: DYMO LabelManager, office printers and the OS
 print queue, IPP. Exec plugins for external GPL tools were considered and not built.
 
 ### 7.3 Transports per OS
@@ -386,7 +391,7 @@ print queue, IPP. Exec plugins for external GPL tools were considered and not bu
 | Kind | Linux | macOS | Windows |
 |---|---|---|---|
 | `tcp` (raw 9100) | ✓ | ✓ | ✓ |
-| `usb` | usblp `/dev/usb/lpN`, found by `usb_id` in sysfs | – | usbprint.sys (inbox "USB Printing Support"), found by `usb_id` among the `GUID_DEVINTERFACE_USBPRINT` interfaces |
+| `usb` | usblp `/dev/usb/lpN`, found by `usb_id` in sysfs | IOUSBHost in the helper `pdb-print-usb`, found by `usb_id` | usbprint.sys (inbox "USB Printing Support"), found by `usb_id` among the `GUID_DEVINTERFACE_USBPRINT` interfaces |
 | `serial` | `/dev/serial/by-id/…`, `/dev/ttyUSB0`, Pi UART | `/dev/cu.*` | `COMn` |
 | `ble` | BlueZ over D-Bus | CoreBluetooth in the helper `pdb-print-ble` | WinRT, in-process (BLE adapter needed) |
 | `bt` (Classic RFCOMM) | RFCOMM socket; BlueZ for name lookup and scan | IOBluetooth in the helper | Winsock Bluetooth socket, SDP lookup |
@@ -398,7 +403,20 @@ reads the device id, and reads and writes are overlapped and cancelled with `Can
 deadline or after 30 s without progress on a write chunk. usbprint doesn't lock the device: the Windows
 spooler can print to it at the same time. Windows starts an interface that also offers IPP over USB (7/1/4 next to 7/1/2,
 e.g. the QL-810W) in that protocol, where the printer ignores raster data: a job switches it to BIDI with
-`IOCTL_USBPRINT_SET_PROTOCOL` and back on close, so Windows' own IPP queue keeps working. No USB on macOS yet. On macOS all Bluetooth goes through `cmd/pdb-print-ble`, the only cgo
+`IOCTL_USBPRINT_SET_PROTOCOL` and back on close, so Windows' own IPP queue keeps working. USB on macOS goes through the cgo helper `cmd/pdb-print-usb`
+(IOUSBHost; no kernel driver binds a printer interface there): `pdb-print-usb list` gives the USB devices
+with a printer-class interface (`iokit:0x…` registry ids of the devices), and a job runs the helper in bridge mode with the same `internal/blebridge`
+protocol (Kind `usb`), through the Bluetooth helper's client. It is a helper of its own because the Bluetooth
+library asks for Bluetooth permission whenever its process starts. A printer is a USB device whose
+`UsbDeviceSignature` (every interface class of the device) includes a raster printer class (7/1/1 or 7/1/2),
+checked in Go (`blebridge.IsPrinterSignature`, table-tested; `pdb-print-usb signatures` prints the raw bytes);
+the helper opens that interface at job time. macOS's own driverless queue (IPP over USB, the QL-810W's
+alternate setting 7/1/4) holds the interface for up to ~10 s after its jobs and leaves it on the IPP setting
+meanwhile: the helper counts both as busy and retries for 15 s, then
+holds the printer 5 s more while it finishes the queue's label (it answers status only then). It never switches the setting itself:
+switching it right after a queue job left the QL-810W silent on raster until it was power-cycled. The online check only
+looks for the printer in the list, so it never takes the interface. Writes go in 64 KiB chunks, each with
+30 s to leave; a printer without a bulk IN endpoint reports no read-back. On macOS all Bluetooth goes through `cmd/pdb-print-ble`, the only cgo
 binary: `pdb-print` starts it on demand and talks to it over stdin/stdout (`internal/blebridge`), so only
 the helper asks for Bluetooth permission. Docker has no Bluetooth. A Bluetooth printer takes one connection
 at a time.
@@ -412,7 +430,7 @@ nothing printable is sent.
 
 | Method | What it finds |
 |---|---|
-| USB (Linux sysfs, Windows usbprint.sys) | printer-class USB printers: USB id, serial, IEEE 1284 device id |
+| USB (Linux sysfs, Windows usbprint.sys, macOS `pdb-print-usb list`) | printer-class USB printers: USB id, serial, IEEE 1284 device id (macOS: `list --ids` opens the printer to read it; none while another program has it) |
 | Network | hosts on the local subnets (each at most a /24; not those of VM, container or VPN interfaces) with port 9100 open, named from SNMP `sysDescr` |
 | Bluetooth LE | advertised names matching a model, and unknown devices with the cat printers' service `ae30` |
 | Bluetooth Classic | paired/known devices and an inquiry: names matching a model, or a printer class of device |
@@ -547,7 +565,7 @@ which we couldn't link anyway. The only cgo is the macOS Bluetooth helper, built
 | Platform | Package | Runs as |
 |---|---|---|
 | Windows x64 | `setup.exe` (Inno Setup) or zip + `pdb-print install` | per-user: login autostart without a window (`pdb-printw.exe`); or the Windows service `pdb-print` for all users. Unsigned for now (SmartScreen warns). |
-| macOS universal | Homebrew cask (`francisrath/tap`), tar.gz | `pdb-print serve`; `pdb-print-ble` next to it. Developer-ID signed and notarised. |
+| macOS universal | Homebrew cask (`francisrath/tap`), tar.gz | `pdb-print serve`; `pdb-print-ble` and `pdb-print-usb` next to it. Developer-ID signed and notarised. |
 | Debian, Ubuntu, Raspberry Pi OS | `.deb` via `install.sh` (checks `checksums.txt`) | systemd service as user `pdb-print` (groups `lp`, `bluetooth`, `dialout`); `--setup-window` until set up. |
 | Headless, any Linux | Docker `ghcr.io/francisrath/pdb-print` (amd64, arm64); archives incl. `linux_armv6` | container with `--network host`, setup window on first start; no Bluetooth. |
 
@@ -609,7 +627,7 @@ message is free-form detail.
 
 * **Repo:** [github.com/francisrath/pdb-print](https://github.com/francisrath/pdb-print) (renamed from
   partdb-print-agent in 2026-11), separate from Part-DB.
-* **Layout:** `cmd/pdb-print`, `cmd/pdb-print-ble`, `cmd/pdb-print-stats`; `internal/…` (§3.2);
+* **Layout:** `cmd/pdb-print`, `cmd/pdb-print-ble`, `cmd/pdb-print-usb`, `cmd/pdb-print-stats`; `internal/…` (§3.2);
   `packaging/` (deb, docker, windows); `docs/`; `assets/icon/`.
 * **Contributing:** `CONTRIBUTING.md`, issue forms, `SECURITY.md`, `CODEOWNERS`. A new model is a device
   database entry; a new family a package under `internal/driver/`; a new connection under
@@ -629,11 +647,11 @@ cask; `.deb`; Docker; usage report; SBOM and build provenance.
 Next:
 * Upstream: the maintainer's review of the Remote Messenger bundle on #1625, then Part-DB's `PrintLabels`
   PR; adapt the agent's message handling to what lands.
-* Hardware: test the untested families as testers or printers turn up (REGO RG-MTP80B, TSPL, EPL2,
+* Hardware: test the untested families as testers or printers turn up (TSPL, EPL2,
   DYMO, P-touch raster, Phomemo).
 * Windows code signing (SignPath was declined; reapply later).
 
-Not planned for now: A4 sheets and office printers, IPP, exec plugins, USB on macOS/Windows, a tray app,
+Not planned for now: A4 sheets and office printers, IPP, exec plugins, a tray app,
 OAuth pairing.
 
 ---
@@ -680,6 +698,7 @@ Remote Messenger bundle, as the maintainer asked.
 | 8 | Server-side jobs | Through the generic Remote Messenger bundle (long poll, at-least-once, the agent dedupes by message id); failed jobs are rejected without retry |
 | 9 | Name | `pdb-print` (repository and CLI; renamed from partdb-print-agent in 2026-11) |
 | 10 | Compatibility | Pre-release: no backwards-compatibility code; breaking config changes go in the release notes |
+| 11 | Label scale | **1:1** on every printer (2026-12-10, #91; DYMO labels wider than the 450's head are still scaled to it): the label profile leaves the unprintable edges clear, ink there is trimmed with a warning; only `allow_scaling` scales, a mismatched page, to the print area |
 
 ---
 
@@ -704,5 +723,5 @@ tinygo bluetooth (https://github.com/tinygo-org/bluetooth), niimbluelib (https:/
 Mercure (https://mercure.rocks/docs/hub/install), FrankenPHP Mercure (https://frankenphp.dev/docs/mercure/).
 
 **Vendor references:** Brother QL/PT Raster Command Reference and PT-9500PC CBP-RASTER reference, Zebra ZPL II
-and EPL programming guides, TSC TSPL/TSPL2 manual, Epson ESC/POS reference, DYMO LabelWriter 400/450 Technical
+and EPL programming guides, TSC TSPL/TSPL2 manual, Epson ESC/POS reference, DYMO LabelWriter 400/450 and 550 Technical
 Reference Manuals.

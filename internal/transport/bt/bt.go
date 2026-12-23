@@ -111,11 +111,13 @@ func (t *Transport) Close() error {
 }
 
 // Device is one Bluetooth device the OS knows by name (BlueZ lists Name and Alias as two entries).
-// Scan also fills Class (the class of device) and SPP (it offers the serial port; Linux only).
+// Scan also fills Class (the class of device), SPP (it offers the serial port; Linux only) and LE (Linux:
+// BlueZ has seen it advertise over Bluetooth LE too, at this address).
 type Device struct {
 	Name, Address string
 	Class         uint32
 	SPP           bool
+	LE            bool
 }
 
 // Resolve finds the address of the device called name. The same address listed twice (alias, a second

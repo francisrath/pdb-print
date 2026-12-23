@@ -28,6 +28,7 @@ import (
 	_ "github.com/francisrath/pdb-print/internal/driver/zpl"
 	"github.com/francisrath/pdb-print/internal/driver/zpl/zpltest"
 	"github.com/francisrath/pdb-print/internal/transport/bt"
+	"github.com/francisrath/pdb-print/internal/transport/usb"
 )
 
 func sysfs(t *testing.T, printers map[string][4]string) string {
@@ -342,6 +343,39 @@ func TestBTCandidates(t *testing.T) {
 }
 
 // Bluetooth runs both scans at once; a failing one is a note, both failing alike one note.
+// TestBluetoothClassicEcho: while both scans run, BlueZ's LE scan also reports Classic devices; a B21S showed
+// up at its LE and its Classic address. The Classic one goes, from both lists (a B21S prints over LE, not
+// Classic); a dual-mode device seen over LE keeps its LE entry.
+func TestBluetoothClassicEcho(t *testing.T) {
+	o := Options{
+		ScanBLE: func(context.Context, time.Duration) ([]blecore.Advert, error) {
+			return []blecore.Advert{
+				{Name: "B21S-H123456789", Address: "C3:03:08:08:08:18"},
+				{Name: "B21S-H123456789", Address: "03:03:08:08:08:18"},
+				{Name: "MX10", Address: "AA:BB:CC:DD:EE:01"},
+			}, nil
+		},
+		ScanBT: func(context.Context, time.Duration) ([]bt.Device, error) {
+			return []bt.Device{
+				{Name: "B21S-H123456789", Address: "03:03:08:08:08:18", Class: 0x0680}, // imaging, printer
+				{Name: "MX10", Address: "aa:bb:cc:dd:ee:01", Class: 0x0680, LE: true},
+			}, nil
+		},
+	}
+	cs, _, err := Bluetooth(context.Background(), devicedb.Default(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cs {
+		got = append(got, c.Kind+" "+c.Address)
+	}
+	want := []string{"ble C3:03:08:08:08:18", "ble AA:BB:CC:DD:EE:01"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestBluetooth(t *testing.T) {
 	off := fmt.Errorf("%w: adaptor is not powered", blecore.ErrNoBluetooth)
 	other := errors.New("helper crashed")
@@ -394,6 +428,83 @@ func TestBluetooth(t *testing.T) {
 	}
 }
 
+// escposFake answers GS I 66 (maker) and GS I 67 (model) like the REGO RG-MTP80B over USB; nothing else.
+type escposFake struct {
+	answers map[byte]string
+	out     []byte
+}
+
+func (f *escposFake) Write(p []byte) (int, error) {
+	if len(p) == 3 && p[0] == 0x1d && p[1] == 'I' {
+		f.out = append(f.out, f.answers[p[2]]...)
+	}
+	return len(p), nil
+}
+
+func (f *escposFake) Read(p []byte) (int, error) {
+	if len(f.out) == 0 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	n := copy(p, f.out)
+	f.out = f.out[n:]
+	return n, nil
+}
+
+func TestESCPOSID(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		answers  map[byte]string
+		want     string
+		answered bool
+	}{
+		{"rego", map[byte]string{66: "_REGO\x00", 67: "MTP80B\x00"}, "REGO MTP80B", true},
+		{"model only", map[byte]string{67: "MTP58\x00"}, "MTP58", true},
+		{"nothing to say", map[byte]string{66: "_\x00", 67: "_\x00"}, "", true}, // Epson: an empty field is "_" NUL
+		{"silent", nil, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, answered := escposID(&escposFake{answers: tc.answers}); got != tc.want || answered != tc.answered {
+				t.Errorf("got %q, %v; want %q, %v", got, answered, tc.want, tc.answered)
+			}
+		})
+	}
+}
+
+// An answer left unread in the printer (GS r, DLE EOT, GS I) isn't taken for the maker.
+func TestESCPOSIDDropsStaleAnswer(t *testing.T) {
+	for _, stale := range []string{"\x00", "\x12", "_MTP80B\x00"} {
+		f := &escposFake{answers: map[byte]string{66: "_REGO\x00", 67: "_MTP80B\x00"}, out: []byte(stale)}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("after stale %q: %q", stale, got)
+		}
+	}
+	for _, late := range []string{"\x00", "\x12"} { // after the drain, together with the maker
+		f := &escposFake{answers: map[byte]string{66: late + "_REGO\x00", 67: "_MTP80B\x00"}}
+		if got, _ := escposID(f); got != "REGO MTP80B" {
+			t.Errorf("late %q: %q", late, got)
+		}
+	}
+}
+
+// statusStream answers every read with a status byte.
+type statusStream struct{ reads int }
+
+func (*statusStream) Write(p []byte) (int, error) { return len(p), nil }
+func (f *statusStream) Read(p []byte) (int, error) {
+	if f.reads++; f.reads > 5000 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	p[0] = 0x12
+	return 1, nil
+}
+
+func TestESCPOSIDEndsOnStatusStream(t *testing.T) {
+	f := &statusStream{}
+	if got, answered := escposID(f); got != "" || answered || f.reads > 1000 {
+		t.Errorf("got %q, %v after %d reads", got, answered, f.reads)
+	}
+}
+
 func TestLANSubnets(t *testing.T) {
 	pfx := func(s ...string) []netip.Prefix {
 		var ps []netip.Prefix
@@ -437,5 +548,98 @@ func TestLANSubnets(t *testing.T) {
 		if got := lanSubnets(tc.ifs); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestLinkSerial: a B21S's USB printer interface and its serial port are one printer, on the port; a B21S
+// without its port keeps a note; other ports and printers are left alone.
+func TestLinkSerial(t *testing.T) {
+	db := devicedb.Default()
+	b21s, _ := db.Model("B21S")
+	if len(b21s.Match.USB) == 0 {
+		t.Fatal("B21S has no USB id")
+	}
+	id := b21s.Match.USB[0]
+	usbB21S := func(serial string) Candidate {
+		c := Candidate{Kind: "usb", Device: "/dev/usb/lp0", USBID: id, Serial: serial}
+		c.setModel(b21s)
+		return c
+	}
+	ql, _ := db.Model("QL-810W")
+	qlc := Candidate{Kind: "usb", Device: "/dev/usb/lp1", USBID: ql.Match.USB[0]}
+	qlc.setModel(ql)
+	ftdi := usb.SerialPort{Device: "/dev/ttyUSB0", USBID: "0403:6001"}
+	acm := usb.SerialPort{Device: "/dev/serial/by-id/usb-B21S-if00", USBID: id, Serial: "S1"}
+	for _, tc := range []struct {
+		name  string
+		cs    []Candidate
+		ports []usb.SerialPort
+		want  []string // kind device status note?
+		rest  []usb.SerialPort
+	}{
+		{"linked", []Candidate{qlc, usbB21S("S1")}, []usb.SerialPort{ftdi, acm},
+			[]string{"usb /dev/usb/lp1 supported", "serial /dev/serial/by-id/usb-B21S-if00 supported"}, []usb.SerialPort{ftdi}},
+		{"port only (no printer interface)", nil, []usb.SerialPort{acm},
+			[]string{"serial /dev/serial/by-id/usb-B21S-if00 supported"}, nil},
+		{"no port", []Candidate{usbB21S("")}, []usb.SerialPort{ftdi},
+			[]string{"usb /dev/usb/lp0 no-driver note"}, []usb.SerialPort{ftdi}},
+		{"another B21S's port", []Candidate{usbB21S("S2")}, []usb.SerialPort{acm},
+			[]string{"usb /dev/usb/lp0 no-driver note", "serial /dev/serial/by-id/usb-B21S-if00 supported"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs, rest := LinkSerial(db, tc.cs, tc.ports)
+			var got []string
+			for _, c := range cs {
+				s := c.Kind + " " + c.Device + " " + c.Status
+				if c.Note != "" {
+					s += " note"
+				}
+				got = append(got, s)
+				if c.Kind == "serial" && TransportLine(c) != fmt.Sprintf("transport: {kind: serial, device: %q}", c.Device) {
+					t.Errorf("transport line %s", TransportLine(c))
+				}
+			}
+			if !slices.Equal(got, tc.want) || !slices.Equal(rest, tc.rest) {
+				t.Errorf("got %v rest %v\nwant %v rest %v", got, rest, tc.want, tc.rest)
+			}
+		})
+	}
+}
+
+func TestOtherPorts(t *testing.T) {
+	found := []Candidate{
+		{Kind: "serial", Device: "/dev/cu.usbmodem1142201"},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1B", BTName: "RG-MTP80B", Status: Supported},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1C", BTName: "My Printer", Status: Supported},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1D", BTName: "Odd One", Status: Unknown},
+		{Kind: "ble", BLEName: "B21S-G308080818"},
+	}
+	ports := []string{"/dev/cu.usbmodem1142201", "/dev/cu.RG-MTP80B", "/dev/cu.My-Printer", "/dev/cu.B21S-G308080818", "/dev/cu.Odd-One", "/dev/cu.usbserial-A10"}
+	got := OtherPorts(found, ports)
+	want := []string{"/dev/cu.B21S-G308080818", "/dev/cu.Odd-One", "/dev/cu.usbserial-A10"}
+	if !slices.Equal(got, want) {
+		t.Errorf("OtherPorts = %q, want %q", got, want)
+	}
+}
+
+func TestPreferWired(t *testing.T) {
+	wired := []Candidate{
+		{Kind: "serial", Device: "COM3", USBID: "3513:0002", Serial: "B21S-G308080818"},
+		{Kind: "usb", Device: "/dev/usb/lp0", USBID: "04f9:209c", Serial: "000G5G313834"},
+	}
+	radio := []Candidate{
+		{Kind: "ble", Address: "C3:03:08:08:08:18", BLEName: "B21S-G308080818"},
+		{Kind: "ble", Address: "C3:03:08:08:08:19", BLEName: "B21S-G308080819"},
+		{Kind: "bt", Address: "00:02:5B:00:D2:1B", BTName: "RG-MTP80B"},
+		{Kind: "ble", Address: "AA:BB:CC:DD:EE:01"},
+	}
+	got := PreferWired(wired, radio)
+	var addrs []string
+	for _, c := range got {
+		addrs = append(addrs, c.Address)
+	}
+	want := []string{"C3:03:08:08:08:19", "00:02:5B:00:D2:1B", "AA:BB:CC:DD:EE:01"}
+	if !slices.Equal(addrs, want) {
+		t.Errorf("PreferWired kept %q, want %q", addrs, want)
 	}
 }

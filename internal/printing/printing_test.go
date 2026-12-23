@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -828,4 +829,150 @@ func mustModel(t *testing.T, id string) *devicedb.Model {
 		t.Fatalf("no model %s", id)
 	}
 	return m
+}
+
+// QL rolls print 1:1: the page is drawn at the whole roll's dots and the unprintable edges trimmed, the
+// same scale across and along (die-cut labels too; continuous labels lose the 3.7 mm the QL-810W feeds blank
+// at each end, issue #109); only a page scaled because it doesn't match
+// (allow_scaling) is fitted to the print area.
+func TestRenderOneToOne(t *testing.T) {
+	db := devicedb.Default()
+	ql, _ := db.Model("QL-810W")
+	media := func(id string) *devicedb.Media {
+		for _, md := range db.MediaFor(ql) {
+			if md.ID == id {
+				return &md
+			}
+		}
+		t.Fatalf("no %s", id)
+		return nil
+	}
+	for _, tc := range []struct {
+		name         string
+		media        string
+		wMM, hMM     float64
+		ink          string // content; a frame on the page edge is trimmed (continuous: 3.7 mm ends too, the QL feeds them)
+		scale        bool
+		superfine    bool // 600 dpi along the feed: twice the rows, trimmed at twice the dots
+		w, h         int
+		across, ends bool // trim warnings
+	}{
+		{"62x30 on 62 mm, rotated content clear of the edges", "dk-22205", 62, 30, "0 g 5 5 10 10 re f", false, false, 696, 266, false, false},
+		{"62x42 on 62 mm: 408 rows, cut at 496 (42 mm) with the QL-810W's 44-dot ends", "dk-22205", 62, 42, "0 g 5 5 10 10 re f", false, false, 696, 408, false, false},
+		{"30x62 turned onto 62 mm", "dk-22205", 30, 62, "0 g 5 5 10 10 re f", false, false, 696, 266, false, false},
+		{"29x46 frame on 29 mm", "dk-22210", 29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S", false, false, 306, 456, true, true},
+		{"17x54 die-cut frame", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, false, 165, 566, true, true},
+		{"17x54 die-cut, content inside", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, false, 165, 566, false, false},
+		{"17x54 die-cut frame, superfine", "dk-11204", 17, 54, "0 g 0.5 w 0.25 0.25 16.5 53.5 re S", false, true, 165, 1132, true, true},
+		{"17x54 die-cut, content inside, superfine", "dk-11204", 17, 54, "0 g 4 4 9 46 re f", false, true, 165, 1132, false, false},
+		{"29x46 on 29 mm, superfine", "dk-22210", 29, 46, "0 g 5 5 10 10 re f", false, true, 306, 912, false, false},
+		{"12x16 scaled onto 29 mm fills the print area", "dk-22210", 12, 16, "0 g 0.5 w 0.25 0.25 11.5 15.5 re S", true, false, 306, 408, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := logged(t)
+			p := &config.Printer{ID: "ql", Model: "QL-810W", AllowScaling: tc.scale}
+			if tc.superfine {
+				p.Resolution = config.ResolutionSuperfine
+			}
+			pages, warnings, err := s.render(pdfgen.Page(tc.wMM, tc.hMM, tc.ink), p, media(tc.media))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := pages[0].Bounds(); b.Dx() != tc.w || b.Dy() != tc.h {
+				t.Errorf("page %d×%d dots, want %d×%d", b.Dx(), b.Dy(), tc.w, tc.h)
+			}
+			has := func(s string) bool {
+				return slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, s) })
+			}
+			if has("edges") != tc.across || has("ends") != tc.ends {
+				t.Errorf("warnings %q", warnings)
+			}
+		})
+	}
+}
+
+// P-touch high resolution renders twice the rows along the tape at the same width (180×360 dpi
+// on the PT-P750W); it is the PT-P750W's default.
+func TestRenderPTouchHighRes(t *testing.T) {
+	db := devicedb.Default()
+	pt, _ := db.Model("PT-P750W")
+	var md devicedb.Media
+	for _, m := range db.MediaFor(pt) {
+		if m.ID == "tze-24" {
+			md = m
+		}
+	}
+	size := func(res string) (int, int) {
+		s, _ := logged(t)
+		p := &config.Printer{ID: "pt", Model: "PT-P750W", Resolution: res}
+		pages, warnings, err := s.render(pdfgen.Page(24, 46, "0 g 8 5 8 10 re f"), p, &md)
+		if err != nil || len(warnings) > 0 {
+			t.Fatalf("%s: %v %q", res, err, warnings)
+		}
+		return pages[0].Bounds().Dx(), pages[0].Bounds().Dy()
+	}
+	w, h := size("standard")
+	hw, hh := size(config.ResolutionHigh)
+	if h != 326 || hw != w || hh != 2*h {
+		t.Errorf("standard %d×%d, high %d×%d dots", w, h, hw, hh)
+	}
+	if dw, dh := size(""); dw != hw || dh != hh {
+		t.Errorf("default %d×%d dots, want high", dw, dh)
+	}
+}
+
+// The generated labels stay inside the print area: no trim warning on any QL roll.
+func TestGeneratedLabelsOnPrintArea(t *testing.T) {
+	db := devicedb.Default()
+	ql, _ := db.Model("QL-810W")
+	for _, md := range db.MediaFor(ql) {
+		for name, src := range map[string]Source{"test card": TestCard("QL-810W", "test"), "part label": PartLabel("1/1")} {
+			pdf, err := src(&md)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, _ := logged(t)
+			if _, warnings, err := s.render(pdf, &config.Printer{ID: "ql", Model: "QL-810W"}, &md); err != nil || len(warnings) > 0 {
+				t.Errorf("%s on %s: %v %q", name, md.ID, err, warnings)
+			}
+		}
+	}
+}
+
+// Receipt paper has no label size: a 29×46 mm label prints at true size with its long side across,
+// centred in the print area, without allow_scaling.
+func TestRenderTrueSizeOnPaper(t *testing.T) {
+	db := devicedb.Default()
+	model, _ := db.Model("ESCPOS-80")
+	var paper *devicedb.Media
+	for _, md := range db.MediaFor(model) {
+		if md.ID == "paper-80" {
+			paper = &md
+		}
+	}
+	if paper == nil {
+		t.Fatal("no paper-80")
+	}
+	s, _ := logged(t)
+	p := &config.Printer{ID: "pos", Model: "ESCPOS-80"}
+	pages, warnings, err := s.render(pdfgen.Page(29, 46, "0 g 0.5 w 0.25 0.25 28.5 45.5 re S"), p, paper)
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("%v %q", err, warnings)
+	}
+	pg := pages[0]
+	if b := pg.Bounds(); b.Dx() != 576 || b.Dy() != 232 {
+		t.Fatalf("page %d×%d dots, want 576×232 (the print area × 29 mm)", b.Dx(), b.Dy())
+	}
+	first, last := -1, -1
+	for x := 0; x < 576; x++ {
+		if pg.GrayAt(x, 116).Y < 128 {
+			if first < 0 {
+				first = x
+			}
+			last = x
+		}
+	}
+	if first < 102 || first > 106 || last < 469 || last > 473 { // 368 dots (46 mm) centred: 104..471
+		t.Errorf("ink spans x %d..%d, want about 104..471", first, last)
+	}
 }

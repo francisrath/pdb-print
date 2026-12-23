@@ -140,8 +140,8 @@ func (p *Pdftoppm) Render(pdf []byte, o Options) ([]*image.Gray, error) {
 					img.Pix[i] = 255
 				}
 			}
-			img = rotateCW(img, pg.rot)
-			shift(img, pg.rot, o.ShiftXDots, o.ShiftYDots)
+			img = pad(rotateCW(img, pg.rot), o)
+			shift(img, pg.rot, o.ShiftXDots, o.ShiftYDots, o.FeedScale)
 			out = append(out, img)
 		}
 		first = last + 1

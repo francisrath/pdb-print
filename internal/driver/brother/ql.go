@@ -38,15 +38,14 @@ type ql struct {
 
 func newQL(m *devicedb.Model, o driver.Options) *ql {
 	d := &ql{model: m, opts: o, poll: 250 * time.Millisecond}
+	// one client for the driver's lifetime: the status read before a job finds the SNMP
+	// version, the polls after it reuse it
+	c := &snmp.Client{Host: o.Host, Community: o.SNMPCommunity, Timeout: 2 * time.Second}
 	d.query = func(ctx context.Context) (*snmp.State, error) {
 		if o.NoSNMP || o.Host == "" {
 			return nil, errors.New("snmp disabled")
 		}
-		community := o.SNMPCommunity
-		if community == "" {
-			community = "public"
-		}
-		return snmp.Query(ctx, o.Host, community, 2*time.Second)
+		return c.Query(ctx)
 	}
 	return d
 }
@@ -71,16 +70,31 @@ func (d *ql) status(ctx context.Context, t driver.Transport, parse statusParser)
 	if _, err := t.Write(qlStatusRequest); err != nil {
 		return nil, err
 	}
-	b, err := readReply(t)
-	if err != nil {
-		return nil, err
-	}
-	s, err := parse(b)
-	if s != nil {
+	// The printer may still have messages from the last job queued (after "printing completed" it
+	// reports a phase change, with the media loaded then): skip those, or a roll changed since reads
+	// as the old one.
+	for range 16 {
+		b, err := readReply(t)
+		if err != nil {
+			return nil, err
+		}
+		s, err := parse(b) // a garbled message is an error, not a leftover to skip
+		if err != nil {
+			return nil, err
+		}
+		if qlLeftover(b[18]) {
+			continue
+		}
 		s.Via = t.Kind() // answered over the printer connection itself (usb, tcp)
+		return s, nil
 	}
-	return s, err
+	return nil, &driver.Error{Code: driver.CommsError, Detail: "no reply to the status request among the printer's messages"}
 }
+
+// qlLeftover: a status type (byte 18) the printer sends on its own about a job (printing completed,
+// notification, phase change), never as the answer to ESC i S. An error (0x02) is kept: it says what is
+// wrong now, and a printer may send it in place of the reply.
+func qlLeftover(typ byte) bool { return typ == 0x01 || typ == 0x05 || typ == 0x06 }
 
 func (d *ql) statusFromSNMP(ss *snmp.State) *driver.Status {
 	st := &driver.Status{Code: driver.OK, Detail: ss.Display, Model: strings.TrimPrefix(ss.Model, "Brother "),
@@ -132,7 +146,9 @@ func (d *ql) validate(job *driver.Job) error {
 	default:
 		return fmt.Errorf("unknown cut mode %q", job.Cut)
 	}
-	maxLines := d.model.Quirk("max_lines", 11811)
+	feedScale := d.feedScale()
+	maxLines := d.model.Quirk("max_lines", 11811) * feedScale
+	maxLabelLines := m.PrintableLengthDots * feedScale
 	for i, p := range job.Pages {
 		w, h := p.Bounds().Dx(), p.Bounds().Dy()
 		if w > m.PrintableWidthDots {
@@ -143,12 +159,19 @@ func (d *ql) validate(job *driver.Job) error {
 			return &driver.Error{Code: driver.Unsupported,
 				Detail: fmt.Sprintf("page %d is %d dots long; continuous tape allows at most %d (1 m)", i+1, h, maxLines)}
 		}
-		if h == 0 || (m.Kind == devicedb.DieCut && h > m.PrintableLengthDots) {
+		if h == 0 || (m.Kind == devicedb.DieCut && h > maxLabelLines) {
 			return &driver.Error{Code: driver.MediaMismatch,
-				Detail: fmt.Sprintf("page %d is %d dots long, %s allows %d", i+1, h, m.ID, m.PrintableLengthDots)}
+				Detail: fmt.Sprintf("page %d is %d dots long, %s allows %d", i+1, h, m.ID, maxLabelLines)}
 		}
 	}
 	return nil
+}
+
+func (d *ql) feedScale() int {
+	if d.opts.Superfine {
+		return 2
+	}
+	return 1
 }
 
 func (d *ql) Encode(w io.Writer, job *driver.Job) error {
@@ -156,7 +179,7 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		return err
 	}
 	m := job.Media
-	minLines := d.model.Quirk("min_lines", 150)
+	minLines := d.model.Quirk("min_lines", 150) * d.feedScale()
 	raw := d.noCompression || d.model.QuirkBool("no_compression")
 	lineBytes := qlLineBytes
 	if d.model.HeadPins > 0 {
@@ -176,6 +199,9 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		various, expanded = 0x40, 0x08 // auto cut, cut at end
 	case "last":
 		expanded = 0x08
+	}
+	if d.opts.Superfine {
+		expanded |= 0x40 // QL-580N high resolution: 600 dpi along the feed direction
 	}
 	// flags: recover | quality | kind, width, length valid (same as the known-good reference)
 	kind, flags, margin := byte(0x0a), byte(0xce), uint16(d.model.Quirk("feed_margin", 35))

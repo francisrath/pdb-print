@@ -336,6 +336,37 @@ func TestQLShortDieCutNotPadded(t *testing.T) {
 	}
 }
 
+func TestQL580NSuperfine(t *testing.T) {
+	model, _ := devicedb.Default().Model("QL-580N")
+	d := newQL(model, driver.Options{Superfine: true})
+	var b bytes.Buffer
+	continuous := dk(t, "dk-22210")
+	job := &driver.Job{Pages: []*image.Gray{testPage(306, 200)}, Media: &continuous}
+	if err := d.Encode(&b, job); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b.Bytes(), []byte{0x1b, 'i', 'K', 0x48}) {
+		t.Error("expanded mode should enable both high resolution and cut at end")
+	}
+	if !bytes.Contains(b.Bytes(), []byte{0x1b, 'i', 'd', 35, 0}) {
+		t.Error("continuous feed margin should use the specified 35-dot command value")
+	}
+	if n := bytes.Count(b.Bytes(), []byte{'g', 0}); n != 300 {
+		t.Errorf("%d raster lines, want the 300-line Superfine minimum", n)
+	}
+
+	dieCut := dk(t, "dk-11204")
+	job.Media = &dieCut
+	job.Pages = []*image.Gray{white(dieCut.PrintableWidthDots, 2*dieCut.PrintableLengthDots)}
+	if err := d.validate(job); err != nil {
+		t.Fatalf("full-length Superfine die-cut label: %v", err)
+	}
+	job.Pages[0] = white(dieCut.PrintableWidthDots, 2*dieCut.PrintableLengthDots+1)
+	if err := d.validate(job); err == nil {
+		t.Error("oversized Superfine die-cut label accepted")
+	}
+}
+
 func TestQLPrintCancelledSendsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -373,6 +404,48 @@ func TestQLStatusViaConnection(t *testing.T) {
 	res, err := d.Print(context.Background(), tr, qlJob(t, st))
 	if err != nil || !res.Confirmed {
 		t.Errorf("%+v %v", res, err)
+	}
+}
+
+// Messages left over from the last job (here: completed, then the phase change back to receiving,
+// both with the 12 mm roll loaded then) must not pass for the reply to ESC i S after a roll change.
+func TestQLStatusSkipsStaleMessages(t *testing.T) {
+	d := newQLForTest(t)
+	msg := func(width byte, typ, phase byte) []byte {
+		b := make([]byte, 32)
+		b[0], b[1], b[2], b[4], b[10], b[11], b[18], b[19] = 0x80, 0x20, 'B', 0x39, width, 0x0a, typ, phase
+		return b
+	}
+	tr := &scripted{kind: "usb", replies: [][]byte{msg(12, 0x01, 0), msg(12, 0x06, 0), msg(29, 0x00, 0)}}
+	st, err := d.Status(context.Background(), tr)
+	if err != nil || st.Media == nil || st.Media.WidthMM != 29 || st.Done {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if len(tr.replies) != 0 {
+		t.Errorf("%d replies left: the stale ones weren't skipped", len(tr.replies))
+	}
+
+	// a printer that only ever reports on its own never answers the request
+	var noise [][]byte
+	for range 20 {
+		noise = append(noise, msg(29, 0x06, 0))
+	}
+	if _, err := d.Status(context.Background(), &scripted{kind: "usb", replies: noise}); err == nil {
+		t.Error("no reply to the request, but no error")
+	}
+
+	// an error message counts: it says what's wrong now
+	st, err = d.Status(context.Background(), &scripted{kind: "usb", replies: [][]byte{msg(12, 0x06, 0), msg(29, 0x02, 0)}})
+	if err != nil || st.Code == driver.OK {
+		t.Errorf("error message skipped: %+v %v", st, err)
+	}
+
+	// a garbled message is a comms error, never skipped as a leftover (and never "no read-back")
+	garbled := bytes.Repeat([]byte{0x55}, 32)
+	_, err = d.Status(context.Background(), &scripted{kind: "usb", replies: [][]byte{garbled}})
+	var de *driver.Error
+	if !errors.As(err, &de) || de.Code != driver.CommsError {
+		t.Errorf("garbled reply: %v, want COMMS_ERROR", err)
 	}
 }
 

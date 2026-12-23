@@ -187,8 +187,8 @@ func TestPrintConfirms(t *testing.T) {
 	if res.Bytes != enc.Len() || !bytes.HasPrefix(f.written.Bytes(), enc.Bytes()) {
 		t.Errorf("Print sent other bytes than Encode (%d vs %d)", res.Bytes, enc.Len())
 	}
-	if !bytes.Contains(enc.Bytes(), frame(0xBD, 0xC0)) || bytes.Count(enc.Bytes(), frame(0xA1, 80, 0)) != 2 {
-		t.Errorf("dark speed 0xC0 or two 80-line feeds missing")
+	if !bytes.Contains(enc.Bytes(), frame(0xBD, 0xC0)) || bytes.Count(enc.Bytes(), frame(0xA1, 40, 0)) != 2 {
+		t.Errorf("dark speed 0xC0 or two 40-line feeds missing")
 	}
 }
 

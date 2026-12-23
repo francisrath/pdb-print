@@ -2,8 +2,10 @@
 # 450 Series Technical Reference Manuals and the LabelWriter (4XL) User Guides. Head: 672 dots (57 mm)
 # at 300 dpi; the 4XL 1248 dots (4.16 in). USB ids from the tech refs' "USB Product IDs" tables, checked
 # against linux-usb.org usb.ids (vendor 0922); "unverified" = from neither (thermal-label.github.io).
-# All are USB printer-class devices (usblp). Out of scope: the LabelWriter 5xx series (chip-locked labels,
-# another protocol), the SE450 (203 dpi, own command set), the Duo's D1 tape side, the serial-only 300/320.
+# All are USB printer-class devices (usblp). The 550 series (dialect lw550) is from DYMO's LabelWriter 550
+# Series Technical Reference: same heads, another protocol, and it only prints genuine (NFC-tagged) rolls;
+# the 550 Turbo and 5XL also print over Ethernet (raw TCP, port 9100). Out of scope: the SE450 (203 dpi,
+# own command set), the Duo's D1 tape side, the serial-only 300/320.
 # No DYMO printer was on hand: every model is untested. See ~/Notes/claude/partdb-agent-dymo-design.md.
 models:
   # 450 Series Technical Reference
@@ -56,7 +58,7 @@ models:
     head_pins: 1248
     transports: [usb]
     match: {usb: ["0922:001f"]}
-    media: [dymo-1744907, dymo-99010, dymo-99012, dymo-99014, dymo-11352, dymo-11354, dymo-11355, dymo-11356, dymo-30252, dymo-30321, dymo-30256, dymo-30323, dymo-30334, dymo-30336, dymo-30330, dymo-30270]
+    media: &lw4xl [dymo-1744907, dymo-99010, dymo-99012, dymo-99014, dymo-11352, dymo-11354, dymo-11355, dymo-11356, dymo-30252, dymo-30321, dymo-30256, dymo-30323, dymo-30334, dymo-30336, dymo-30330, dymo-30270]
     quirks: *lwq
   # 400 Series Technical Reference
   - id: LabelWriter-400
@@ -120,3 +122,34 @@ models:
     transports: [usb, serial]
     match: {usb: ["0922:0008"]} # unverified
     media: *lw
+  # 550 Series Technical Reference (USB ids from its "USB Product IDs" table)
+  - id: LabelWriter-550
+    vendor: DYMO
+    driver: dymo
+    dialect: lw550
+    dpi: 300
+    head_pins: 672
+    transports: [usb]
+    match: {usb: ["0922:0028"]}
+    media: *lw
+    quirks: *lwq
+  - id: LabelWriter-550-Turbo
+    vendor: DYMO
+    driver: dymo
+    dialect: lw550
+    dpi: 300
+    head_pins: 672
+    transports: [usb, tcp]
+    match: {usb: ["0922:0029"]}
+    media: *lw
+    quirks: *lwq
+  - id: LabelWriter-5XL
+    vendor: DYMO
+    driver: dymo
+    dialect: lw550
+    dpi: 300
+    head_pins: 1248
+    transports: [usb, tcp]
+    match: {usb: ["0922:002a"]}
+    media: *lw4xl
+    quirks: *lwq
