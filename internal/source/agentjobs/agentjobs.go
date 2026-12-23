@@ -112,7 +112,7 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 	start := l.clock()
 	// One message at a time: a fetched message is reserved, and one that waited behind others or behind
 	// a shutdown would only be redelivered after the reservation ran out.
-	msgs, err := l.Client.Fetch(ctx, max(long, 0), 1)
+	msgs, err := l.Client.Fetch(ctx, max(long, 0), 1, l.holding())
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return 0 // shutting down; a message that did arrive is handled below: it is reserved for us already
@@ -139,6 +139,17 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 		return minRound
 	}
 	return 0
+}
+
+// holding are the messages Part-DB must not deliver again: the ones whose ack or reject hasn't got through.
+// Nothing else is in work between two rounds, so any other message Part-DB gave us (before a restart, or in
+// an answer that got lost) comes back at once instead of after its reservation.
+func (l *Loop) holding() []string {
+	ids := []string{} // not nil: "none" is what lets Part-DB release the others
+	for _, o := range l.unreported[:min(len(l.unreported), remotemessenger.MaxHolding)] {
+		ids = append(ids, o.id)
+	}
+	return ids
 }
 
 // register registers or updates this agent with its printers; false with the time to wait if it failed.

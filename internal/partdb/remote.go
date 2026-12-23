@@ -15,7 +15,7 @@ import (
 
 // RemoteMessengerPath is where Part-DB serves the Remote Messenger endpoints (the bundle's routes
 // imported with the /remote-messenger prefix its README uses).
-const RemoteMessengerPath = "/remote-messenger/v1"
+const RemoteMessengerPath = "/remote-messenger"
 
 // PrintLabelsType is the wire name of Part-DB's print message.
 const PrintLabelsType = "print_labels"

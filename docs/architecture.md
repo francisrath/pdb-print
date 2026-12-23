@@ -179,8 +179,8 @@ sequenceDiagram
 Part-DB sends jobs to agents through the generic
 [Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (its README is the spec,
 including the wire protocol): Part-DB dispatches a `print_labels` Messenger message to one client, the
-bundle queues it in Part-DB's database, and the agent, which only connects outbound, fetches it over HTTPS.
-The endpoints live under `/remote-messenger/v1` and use the agent's API token. Without them (a 404 that
+bundle stores it in Part-DB's database, and the agent, which only connects outbound, fetches it over HTTPS.
+The endpoints live under `/remote-messenger` and use the agent's API token. Without them (a 404 that
 isn't a protocol problem) the loop stays idle and checks again every 5 minutes.
 
 ```mermaid
@@ -207,13 +207,17 @@ sequenceDiagram
   is `agent_id` in the config, so a new token keeps the agent's identity (and its queue).
 * It long-polls one message at a time (up to `long_poll_max_seconds`, at most 45 s, and never past the
   next heartbeat). Without long polling it fetches every `suggested_interval_seconds`.
+* Each fetch names the messages whose ack or reject didn't get through (`holding`). Part-DB keeps those
+  reserved and delivers any other it gave the agent again at once, so a restarted agent doesn't wait for
+  `redeliver_after_seconds`.
 * A message holds `{printer, profile_id, element_type, element_ids}`, not a PDF: the agent renders it
   through `/api/labels/generate` with its owner's token. Without a printer the agent's profile route
   decides (§5.1; with one printer and no routes, that printer). The parser is lenient while Part-DB's side isn't written: ids as a string, a number or a list,
   the profile as a number or a string, unknown fields ignored.
 * Delivery is at least once. The agent remembers the last 1000 message ids it handled and doesn't print a
   redelivered one again, it only repeats the ack or reject. That memory doesn't survive a restart: a message
-  printed just before one whose ack didn't reach Part-DB is printed again. A print that runs longer than half of
+  printed just before one whose ack didn't reach Part-DB is printed again (at most until the bundle's
+  `max_attempts`, 3 by default). A print that runs longer than half of
   `redeliver_after_seconds` extends the reservation. A fetched message is finished even during shutdown;
   acks and rejects Part-DB didn't take are retried every round (in memory only), stopping at the first
   failure and honouring `Retry-After`. Reject reasons are cut to the bundle's 1000 characters.
@@ -227,9 +231,9 @@ sequenceDiagram
 
 ### 4.3 Job states (Part-DB side)
 
-The bundle keeps no history: Part-DB learns a job's fate from the bundle's events
-(`MessageAcknowledgedEvent` with the agent's result, `MessageRejectedEvent` with its reason,
-`MessageExpiredEvent`), and how it shows them is Part-DB's choice.
+The bundle keeps each message's state (queued, delivered, acknowledged with the agent's result, rejected with
+its reason, failed after `max_attempts` deliveries, expired) for a week after it finished. Part-DB can look it up
+(`MessageTrackerInterface`) or listen to the bundle's events; how it shows it is Part-DB's choice.
 
 ---
 

@@ -14,7 +14,7 @@ func client(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &Client{Path: "/rm/v1", UUID: "u-1", HTTP: srv.Client(),
+	return &Client{Path: "/rm", UUID: "u-1", HTTP: srv.Client(),
 		Request: func(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
 			return http.NewRequestWithContext(ctx, method, srv.URL+path, body)
 		}}
@@ -32,10 +32,10 @@ func TestRequests(t *testing.T) {
 			t.Errorf("%s: Content-Type %q", r.URL.Path, r.Header.Get("Content-Type"))
 		}
 		switch r.URL.Path {
-		case "/rm/v1/clients/u-1":
+		case "/rm/clients/u-1":
 			_, _ = io.WriteString(w, `{"client": {"uuid": "u-1", "approved": true}, "fetch": {"long_poll_max_seconds": 20,
 				"suggested_interval_seconds": 30, "max_messages": 100, "redeliver_after_seconds": 120}, "heartbeat_seconds": 60, "new_field": 1}`)
-		case "/rm/v1/clients/u-1/fetch":
+		case "/rm/clients/u-1/fetch":
 			_, _ = io.WriteString(w, `{"messages": [{"id": "981", "type": "locate_bin", "body": {"bin_id": 42},
 				"created_at": "2026-12-08T13:00:00Z", "expires_at": "2026-12-08T13:01:00Z", "attempt": 1, "reply_to": null}]}`)
 		default:
@@ -47,12 +47,17 @@ func TestRequests(t *testing.T) {
 	if err != nil || !reg.Client.Approved || reg.Fetch.LongPollMaxSeconds != 20 || reg.HeartbeatSeconds != 60 {
 		t.Fatalf("register: %+v %v", reg, err)
 	}
-	msgs, err := c.Fetch(ctx, 20*time.Second, 1)
+	msgs, err := c.Fetch(ctx, 20*time.Second, 1, nil)
 	if err != nil || len(msgs) != 1 || msgs[0].ID != "981" || string(msgs[0].Body) != `{"bin_id": 42}` || msgs[0].ReplyTo != nil {
 		t.Fatalf("fetch: %+v %v", msgs, err)
 	}
 	if msgs[0].Expired(time.Date(2026, 12, 8, 13, 0, 59, 0, time.UTC)) || !msgs[0].Expired(time.Date(2026, 12, 8, 13, 1, 0, 0, time.UTC)) {
 		t.Error("Expired")
+	}
+	for _, holding := range [][]string{{}, {"981", "982"}} {
+		if _, err := c.Fetch(ctx, 0, 1, holding); err != nil {
+			t.Error(err)
+		}
 	}
 	for _, err := range []error{c.Ack(ctx, "981", nil), c.Ack(ctx, "982", map[string]int{"printed": 3}),
 		c.Reject(ctx, "983", "out of labels", true), c.Extend(ctx, "984")} {
@@ -61,12 +66,14 @@ func TestRequests(t *testing.T) {
 		}
 	}
 	want := []string{
-		`PUT /rm/v1/clients/u-1 {"name":"n","software":{"name":"pdb-print","version":"1"},"capabilities":["locate_bin"]}`,
-		`POST /rm/v1/clients/u-1/fetch {"wait_seconds":20,"max_messages":1}`,
-		`POST /rm/v1/clients/u-1/messages/981/ack {}`,
-		`POST /rm/v1/clients/u-1/messages/982/ack {"result":{"printed":3}}`,
-		`POST /rm/v1/clients/u-1/messages/983/reject {"reason":"out of labels","retry":true}`,
-		`POST /rm/v1/clients/u-1/messages/984/extend `,
+		`PUT /rm/clients/u-1 {"name":"n","software":{"name":"pdb-print","version":"1"},"capabilities":["locate_bin"]}`,
+		`POST /rm/clients/u-1/fetch {"wait_seconds":20,"max_messages":1}`,
+		`POST /rm/clients/u-1/fetch {"wait_seconds":0,"max_messages":1,"holding":[]}`,
+		`POST /rm/clients/u-1/fetch {"wait_seconds":0,"max_messages":1,"holding":["981","982"]}`,
+		`POST /rm/clients/u-1/messages/981/ack {}`,
+		`POST /rm/clients/u-1/messages/982/ack {"result":{"printed":3}}`,
+		`POST /rm/clients/u-1/messages/983/reject {"reason":"out of labels","retry":true}`,
+		`POST /rm/clients/u-1/messages/984/extend `,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("requests: %q", got)
@@ -115,7 +122,7 @@ func TestErrors(t *testing.T) {
 				w.WriteHeader(tc.status)
 				_, _ = io.WriteString(w, tc.body)
 			})
-			if _, err := c.Fetch(context.Background(), 0, 1); !tc.check(err) {
+			if _, err := c.Fetch(context.Background(), 0, 1, nil); !tc.check(err) {
 				t.Errorf("error %v (%#v)", err, err)
 			}
 		})
@@ -134,7 +141,7 @@ func TestAvailable(t *testing.T) {
 		{http.StatusInternalServerError, false, true},
 	} {
 		c := client(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodGet || r.URL.Path != "/rm/v1/clients/u-1" {
+			if r.Method != http.MethodGet || r.URL.Path != "/rm/clients/u-1" {
 				t.Errorf("%s %s", r.Method, r.URL.Path)
 			}
 			w.WriteHeader(tc.status)

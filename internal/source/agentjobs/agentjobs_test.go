@@ -163,7 +163,7 @@ func TestPrintsAndAcknowledges(t *testing.T) {
 		len(reg.Capabilities) != 1 || reg.Capabilities[0] != "print_labels" || len(reg.Metadata.Printers) != 1 || !reg.Metadata.Printers[0].Online {
 		t.Errorf("registration: %+v", reg)
 	}
-	if calls[1] != `POST /fetch {"wait_seconds":20,"max_messages":1}` {
+	if calls[1] != `POST /fetch {"wait_seconds":20,"max_messages":1,"holding":[]}` {
 		t.Errorf("fetch: %q", calls[1])
 	}
 	if calls[2] != `POST /messages/981/ack {"result":{"printer":"ql","pages":1,"message":"1 page(s) on DK-22210"}}` {
@@ -228,6 +228,27 @@ func TestRedeliveryIsNotPrintedTwice(t *testing.T) {
 	}
 	if len(l.unreported) != 0 {
 		t.Errorf("still unreported: %+v", l.unreported)
+	}
+}
+
+// A fetch names the messages whose ack didn't get through, so Part-DB keeps them reserved and releases the rest.
+func TestFetchHoldsUnreportedMessages(t *testing.T) {
+	f, l := newFake(t)
+	f.fail["/7/ack"] = http.StatusBadGateway
+	f.push(printMsg("7"))
+	l.round(context.Background())
+	f.fail["/7/ack"] = http.StatusBadGateway // the retry at the start of the round fails too
+	l.round(context.Background())
+	l.round(context.Background())
+	want := []string{`"holding":[]}`, `"holding":["7"]}`, `"holding":[]}`}
+	fetches := f.only("POST /fetch")
+	if len(fetches) != len(want) {
+		t.Fatalf("fetches: %q", fetches)
+	}
+	for i := range want {
+		if !strings.HasSuffix(fetches[i], want[i]) {
+			t.Errorf("fetch %d: %q, want …%s", i, fetches[i], want[i])
+		}
 	}
 }
 

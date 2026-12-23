@@ -42,7 +42,7 @@ var ErrNoEndpoint = errors.New("no Remote Messenger endpoint")
 // Client talks to one application. Request builds an authenticated request for an absolute URL path
 // (the application's authentication is not part of the protocol); HTTP sends it.
 type Client struct {
-	Path    string // the endpoints' prefix including the version, e.g. /remote-messenger/v1
+	Path    string // the endpoints' prefix, e.g. /remote-messenger (the version is in the header)
 	UUID    string // this client's identity, generated once and kept
 	Request func(ctx context.Context, method, path string, body io.Reader) (*http.Request, error)
 	HTTP    *http.Client
@@ -84,7 +84,7 @@ type Message struct {
 	Body      json.RawMessage `json:"body"`
 	CreatedAt time.Time       `json:"created_at"`
 	ExpiresAt *time.Time      `json:"expires_at"`
-	Attempt   int             `json:"attempt"`
+	Attempt   int             `json:"attempt"` // how often it was delivered, this time included
 	ReplyTo   *string         `json:"reply_to"`
 }
 
@@ -134,12 +134,19 @@ func (c *Client) Register(ctx context.Context, r Registration) (*Registered, err
 	return &out, nil
 }
 
-// Fetch returns pending messages, waiting up to wait (whole seconds) for one to arrive.
-func (c *Client) Fetch(ctx context.Context, wait time.Duration, maxMessages int) ([]Message, error) {
+// MaxHolding is the most ids the server takes in a fetch's holding.
+const MaxHolding = 1000
+
+// Fetch returns pending messages, waiting up to wait (whole seconds) for one to arrive. holding are the ids
+// of the messages this client hasn't answered yet: the server keeps them reserved and delivers every other
+// one it gave this client again at once, so make one such fetch at a time. An empty list means none (after a
+// restart, say); nil leaves the reservations as they are.
+func (c *Client) Fetch(ctx context.Context, wait time.Duration, maxMessages int, holding []string) ([]Message, error) {
 	body := struct {
-		WaitSeconds int `json:"wait_seconds"`
-		MaxMessages int `json:"max_messages,omitempty"`
-	}{int(wait / time.Second), maxMessages}
+		WaitSeconds int      `json:"wait_seconds"`
+		MaxMessages int      `json:"max_messages,omitempty"`
+		Holding     []string `json:"holding,omitzero"`
+	}{int(wait / time.Second), maxMessages, holding}
 	var out struct {
 		Messages []Message `json:"messages"`
 	}
@@ -158,8 +165,8 @@ func (c *Client) Ack(ctx context.Context, id string, result any) error {
 	return c.call(ctx, http.MethodPost, "/messages/"+url.PathEscape(id)+"/ack", body, nil)
 }
 
-// Reject rejects a message; retry asks the server to deliver it again later (as a new message).
-// A message that is already gone answers a message-not-found problem.
+// Reject rejects a message; retry asks the server to deliver it again later (with
+// the same id). A message that is already finished answers a message-not-found problem.
 func (c *Client) Reject(ctx context.Context, id, reason string, retry bool) error {
 	body := struct {
 		Reason string `json:"reason,omitempty"`

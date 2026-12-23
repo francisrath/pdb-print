@@ -36,10 +36,10 @@ func TestParsePrintLabels(t *testing.T) {
 	}
 }
 
-// The Remote Messenger client authenticates like every other call and lives under /remote-messenger/v1.
+// The Remote Messenger client authenticates like every other call and lives under /remote-messenger.
 func TestRemoteMessengerUsesToken(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer tcp_x" || r.URL.Path != "/remote-messenger/v1/clients/00000000-0000-4000-8000-000000000000" {
+		if r.Header.Get("Authorization") != "Bearer tcp_x" || r.URL.Path != "/remote-messenger/clients/00000000-0000-4000-8000-000000000000" {
 			t.Errorf("%s %s %v", r.Method, r.URL.Path, r.Header)
 		}
 		w.WriteHeader(http.StatusMethodNotAllowed)
