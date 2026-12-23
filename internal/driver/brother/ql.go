@@ -20,7 +20,8 @@ import (
 // QL dialect, from Brother's "Raster Command Reference" (QL-800/810W/820NWB; QL-600/710W/720NW;
 // QL-1100/1110NWB/1115NWB) and the older "QL-500/550/560/570/580N/650TD/700/1050/1060N Command
 // Reference". The head is 720 pins, or 1296 on the wide models (head_pins); the older models lack
-// some commands (quirks no_mode_switch, no_compression_cmd).
+// some commands (quirks no_mode_switch, no_compression_cmd, no_cut_count, no_expanded_mode).
+// The QL-600 resets its command mode after a job (quirk mode_reset).
 
 const (
 	qlInvalidateN = 400
@@ -223,11 +224,19 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		b.Write([]byte{0x1b, 'i', 'z', flags, kind, byte(mm(m.WidthMM)), byte(mm(m.LengthMM))})
 		b.Write(binary.LittleEndian.AppendUint32(nil, uint32(padTop+lines+padBottom)))
 		b.Write([]byte{start, 0})
+		if d.model.QuirkBool("no_expanded_mode") && job.Cut == "last" && i == len(job.Pages)-1 {
+			various = 0x40 // no "cut at end" flag: auto cut on the last page only
+		}
+		if d.model.QuirkBool("no_cutter") {
+			various = 0 // QL-500: labels come out in one strip, cut by hand
+		}
 		b.Write([]byte{0x1b, 'i', 'M', various})
-		if various&0x40 != 0 {
+		if various&0x40 != 0 && !d.model.QuirkBool("no_cut_count") {
 			b.Write([]byte{0x1b, 'i', 'A', 1}) // cut every label
 		}
-		b.Write([]byte{0x1b, 'i', 'K', expanded})
+		if !d.model.QuirkBool("no_expanded_mode") {
+			b.Write([]byte{0x1b, 'i', 'K', expanded})
+		}
 		b.Write(binary.LittleEndian.AppendUint16([]byte{0x1b, 'i', 'd'}, margin))
 		switch {
 		case d.model.QuirkBool("no_compression_cmd"): // QL-560/700: no M command, always uncompressed
@@ -253,6 +262,9 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		} else {
 			b.WriteByte(0x0c) // print
 		}
+	}
+	if d.model.QuirkBool("mode_reset") {
+		b.Write([]byte{0x1b, 'i', 'a', 0xff}) // QL-600: back to the default mode, once per job
 	}
 	_, err := w.Write(b.Bytes())
 	return err
@@ -400,8 +412,12 @@ func parseQLStatus(b []byte) (*driver.Status, error) {
 	}
 	s := &driver.Status{Code: driver.OK, Model: fmt.Sprintf("unknown (0x%02x)", b[4])}
 	model, ok := devicedb.Default().ModelByStatusCode("brother", int(b[4]))
-	if ok {
+	switch {
+	case ok:
 		s.Model = model.ID
+	case b[4] == 0x4f: // both send the same code, so neither claims it in the device database
+		s.Model = "QL-500/QL-550"
+		model, _ = devicedb.Default().Model("QL-500") // same head and rolls: never a wide QL's geometry
 	}
 	e1, e2 := b[8], b[9]
 	for _, e := range []struct {

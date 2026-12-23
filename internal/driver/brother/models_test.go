@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,101 @@ func TestQL700Legacy(t *testing.T) {
 	lines := qlLines(t, b, false)
 	if len(lines) != 200 || len(lines[0]) != 90 {
 		t.Fatalf("%d lines of %d bytes", len(lines), len(lines[0]))
+	}
+}
+
+// The QL-500/550 have no ESC i A and no ESC i K, and the QL-500 no auto cutter (QL-500…1060N reference
+// p.4, 19–20). Without a "cut at end" flag, cutting after the last label is auto cut on the last page only.
+func TestQL500550Cut(t *testing.T) {
+	for _, tc := range []struct {
+		model, cut string
+		modes      []byte // the ESC i M byte of each page
+	}{
+		{"QL-500", "", []byte{0, 0}},
+		{"QL-500", "per_label", []byte{0, 0}}, // the web UI always sends a cut mode
+		{"QL-500", "last", []byte{0, 0}},
+		{"QL-550", "", []byte{0x40, 0x40}},
+		{"QL-550", "per_label", []byte{0x40, 0x40}},
+		{"QL-550", "last", []byte{0, 0x40}},
+		{"QL-550", "none", []byte{0, 0}},
+	} {
+		pages := []*image.Gray{testPage(306, 300), testPage(306, 300)}
+		b := encodeFor(t, tc.model, "dk-22210", pages, tc.cut)
+		for _, cmd := range []string{"\x1bia", "\x1biA", "\x1biK"} {
+			if bytes.Contains(b, []byte(cmd)) {
+				t.Errorf("%s cut %q: sent %q", tc.model, tc.cut, cmd)
+			}
+		}
+		// ESC i M is followed by the margin, then the first raster line: no M command either
+		var modes []byte
+		for _, part := range bytes.Split(b, []byte("\x1biM"))[1:] {
+			modes = append(modes, part[0])
+			if !bytes.HasPrefix(part[1:], []byte{0x1b, 'i', 'd', 35, 0, 'g', 0, 90}) {
+				t.Errorf("%s cut %q: after ESC i M: % x", tc.model, tc.cut, part[:10])
+			}
+		}
+		if !bytes.Equal(modes, tc.modes) {
+			t.Errorf("%s cut %q: modes % x, want % x", tc.model, tc.cut, modes, tc.modes)
+		}
+	}
+	// continuous labels are at least 25 mm (295 dots) long (p.9)
+	if n := len(qlLines(t, encodeFor(t, "QL-500", "dk-22210", []*image.Gray{testPage(306, 100)}, ""), false)); n != 295 {
+		t.Errorf("short label: %d lines, want 295", n)
+	}
+}
+
+// The QL-650TD has the mode switch and "cut at end" but no ESC i A, and takes compressed lines only over
+// its serial port (reference p.4, 18–22), so over USB it gets M 0 and full lines.
+func TestQL650TD(t *testing.T) {
+	b := encodeFor(t, "QL-650TD", "dk-22210", []*image.Gray{testPage(306, 100)}, "")
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'a', 1}) || bytes.Contains(b, []byte("\x1biA")) {
+		t.Error("want ESC i a and no ESC i A")
+	}
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'M', 0x40, 0x1b, 'i', 'K', 0x08, 0x1b, 'i', 'd', 35, 0, 'M', 0, 'g', 0, 90}) {
+		t.Error("want auto cut, cut at end, 35-dot margin, no compression, then 90-byte lines")
+	}
+	if n := bytes.Count(b, []byte{'g', 0, 90}); n != 295 { // 25 mm minimum (p.9)
+		t.Errorf("%d lines, want 295", n)
+	}
+}
+
+// The QL-600 has no M command and wants the default mode back once, after the job's last page
+// (QL-600/710W/720NW reference p.5-6).
+func TestQL600ModeReset(t *testing.T) {
+	pages := []*image.Gray{testPage(306, 160), testPage(306, 160)}
+	b := encodeFor(t, "QL-600", "dk-22210", pages, "")
+	reset := []byte{0x1b, 'i', 'a', 0xff}
+	if !bytes.HasSuffix(b, append([]byte{0x1a}, reset...)) || bytes.Count(b, reset) != 1 {
+		t.Errorf("job ends % x, want one mode reset after the last page", b[len(b)-8:])
+	}
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'a', 1}) ||
+		!bytes.Contains(b, []byte{0x1b, 'i', 'A', 1, 0x1b, 'i', 'K', 0x08, 0x1b, 'i', 'd', 35, 0, 'g', 0, 90}) {
+		t.Error("want raster mode, the cut commands and 90-byte lines without an M command")
+	}
+	if b := encodeFor(t, "QL-710W", "dk-22210", pages, ""); bytes.Contains(b, reset) {
+		t.Error("QL-710W got the QL-600's mode reset")
+	}
+}
+
+// Both report model code 0x4F (p.12), so the status names the pair. The roll must come with the 720-pin
+// head's geometry, not a wide QL's: a full-width job on it has to encode.
+func TestQL500550Status(t *testing.T) {
+	for id, width := range map[string]byte{"dk-22210": 29, "dk-22205": 62} {
+		b := make([]byte, 32)
+		copy(b, []byte{0x80, 0x20, 'B', '0', 0x4f, '0'})
+		b[10], b[11] = width, 0x0a
+		s, err := parseQLStatus(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		model, want := modelMedia(t, "QL-500", id)
+		if s.Model != "QL-500/QL-550" || s.Code != driver.OK || s.Media == nil || s.Media.ID != id || s.Media.OffsetPins != want.OffsetPins {
+			t.Fatalf("%s: status %+v, media %+v, want offset %d", id, s, s.Media, want.OffsetPins)
+		}
+		page := image.NewGray(image.Rect(0, 0, s.Media.PrintableWidthDots, 300)) // all black
+		if err := newQL(model, driver.Options{NoSNMP: true}).Encode(io.Discard, &driver.Job{Pages: []*image.Gray{page}, Media: s.Media}); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
