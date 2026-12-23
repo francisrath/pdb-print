@@ -1,7 +1,7 @@
 # pdb-print: architecture
 
 *Label print agent for Part-DB. This document describes the design as built (v0.4.1, 2026-11-24) and the
-upstream Part-DB changes it is waiting for. Target Part-DB: v2.20.x.*
+upstream Part-DB changes it is waiting for. Target Part-DB: v2.20 and newer; its Print button needs v2.22.*
 
 Which printers are tested on real hardware is in [printers.md](printers.md); how releases are made is in
 [releasing.md](releasing.md); the usage report is in [telemetry.md](telemetry.md).
@@ -17,16 +17,17 @@ Which printers are tested on real hardware is in [printers.md](printers.md); how
   ESC/POS, DYMO LabelWriter, Niimbot, Phomemo, BLE "cat printers") and transports (TCP 9100, USB, serial,
   Bluetooth LE, Bluetooth Classic RFCOMM).
 * **Works with Part-DB as it is today:** the agent fetches PDFs through the existing
-  `POST /api/labels/generate`, which a **read-only** API token is enough for. Jobs reach it via a signed
-  bookmarklet (a *top-level navigation* to the local agent, so Part-DB's CSP and Chrome's Local Network
+  `POST /api/labels/generate`, which a **read-only** API token is enough for. Jobs reach it via Part-DB's
+  Print button (2.22 and newer) or a signed bookmarklet (each a *top-level navigation* to the local agent, so Part-DB's CSP and Chrome's Local Network
   Access don't apply), a hot folder that prints `label_*.pdf` downloads, or the CLI. This works with a
   remote Part-DB too, because the agent fetches outbound.
 * **Upstream:** proposal [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) with
-  four PRs from us: a Print button that hands labels to the local agent (#1626, merged 2026-12-07), server-side agent
-  jobs that an agent polls outbound, so printing works from any device and through NAT (#1627), instant
-  delivery via Mercure (#1628) and MCP print tools (#1653). The agent already speaks the job API and the
-  Mercure subscription; with an unpatched Part-DB that part stays off. **No printer-specific code lands in
-  Part-DB.**
+  four PRs from us. The Print button that hands labels to the local agent (#1626) is merged and in Part-DB
+  2.22.0. Server-side agent jobs, so printing works from any device and through NAT (#1627), instant delivery
+  via Mercure (#1628) and MCP print tools (#1653) were closed on 2026-12-08 in favour of the generic
+  [Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle), which awaits the
+  maintainer's review. The agent still speaks the job API and Mercure subscription of the closed PRs; with any
+  released Part-DB that part stays off. **No printer-specific code lands in Part-DB.**
 * Rendering uses **PDFium compiled to WebAssembly (go-pdfium + wazero)**: BSD/Apache-licensed, no cgo,
   sandboxed. On 32-bit ARM it runs poppler's `pdftoppm` as a separate process when installed (much faster
   there). MuPDF (AGPL) and GPL printer libraries are never linked; protocols are implemented clean-room
@@ -53,7 +54,7 @@ Which printers are tested on real hardware is in [printers.md](printers.md); how
 ## 2. Goals and non-goals
 
 **Goals**
-1. Click "Print" (bookmarklet now, Part-DB's own button with the upstream PRs) and get a crisp, correctly
+1. Click "Print" (Part-DB's own button since 2.22, or the bookmarklet) and get a crisp, correctly
    sized label within a few seconds, also with a remote Part-DB.
 2. One agent for many brands, transports and media; a new model of a known family is data, not code.
 3. Installable by non-technical hobbyists on Windows, macOS and Linux; headless on a Pi/NAS.
@@ -83,9 +84,9 @@ flowchart LR
 
   subgraph PDB["Part-DB server (AGPL)"]
     API["REST API<br/>/api/labels/generate"]
-    BTN["Print button<br/>(draft PR #1626)"]
-    AJ["Agent API: agents, jobs<br/>(draft PR #1627)"]
-    HUB["Mercure hub<br/>(draft PR #1628)"]
+    BTN["Print button<br/>(Part-DB 2.22+)"]
+    AJ["Agent API: agents, jobs<br/>(closed PR #1627)"]
+    HUB["Mercure hub<br/>(closed PR #1628)"]
   end
 
   subgraph Agent["pdb-print (MIT, Go, single binary)"]
@@ -141,9 +142,9 @@ flowchart LR
 
 ## 4. Job flows
 
-### 4.1 Local flows (Part-DB unchanged)
+### 4.1 Local flows
 
-1. **Navigation handoff (bookmarklet; Part-DB's Print button with #1626).** A top-level window on
+1. **Navigation handoff (bookmarklet, or Part-DB's Print button since 2.22).** A top-level window on
    `http://127.0.0.1:8631/v1/handoff` with `src` (Part-DB origin), `type`, `ids`, `profile`, `ts` and
    `sig` = HMAC-SHA256 with the per-install pairing key. The agent checks the signature and the time
    (±120 s) and calls `/api/labels/generate` with *its own* token. The small page prints right away when
@@ -175,7 +176,11 @@ sequenceDiagram
   A-->>U: small result page
 ```
 
-### 4.2 Server-side agent jobs (draft PRs #1627 and #1628)
+### 4.2 Server-side agent jobs (closed PRs #1627 and #1628)
+
+This is what the agent speaks today, but no released Part-DB offers it. The PRs were closed in favour of the
+[Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) (§12), and this
+section will change with it.
 
 With a Part-DB that has the agent API (under `/<locale>/agent-api/v1`, like the KiCad API), Part-DB's
 Print buttons create a job for a printer the agent reported, from any device. The agent only connects
@@ -291,7 +296,7 @@ it reported in the last 30 s, or from the config's `media` fallback; it is check
 The proven case: a 29 × 46 mm portrait profile with CSS-rotated content on DK-22210 gives 306 cross-feed dots
 and 46 mm feed length, with no rotation needed.
 
-### 5.3 Upstream model (draft PR #1627)
+### 5.3 Upstream model (closed PR #1627)
 
 Kept generic: no vendor, DPI or protocol fields. Printer data is stored as reported, without interpretation.
 
@@ -531,7 +536,7 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
   Manager, macOS Keychain, Secret Service); without one (Docker, headless, service) in the config file
   (0600) or `PDB_PRINT_TOKEN`.
 
-**Upstream (draft PRs)**
+**Upstream (closed PRs #1627 and #1628)**
 * No new permission group: agent endpoints need `@labels.create_labels` and act only on agents owned by the
   token's user. An agent sees only its own jobs.
 * Mercure: **private** updates on a per-agent topic carrying no document data; the subscriber token comes
@@ -544,7 +549,7 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 | Option | Verdict |
 |---|---|
 | **Short polling** of `agents/{uuid}/jobs` every `poll_seconds` (default 30 s); the heartbeat's `pending` count skips the listing when there is nothing | **Default.** Cheap on php-fpm: no held worker. |
-| **Mercure** (draft PR #1628): Part-DB publishes a private update per job; the agent subscribes with `?match=` (Mercure 1.x) | **Instant delivery** (under a second) when a hub is configured. The FrankenPHP image has a hub built in (the PR fixes its Caddyfile for Mercure 1.x); the Apache image needs a `dunglas/mercure` sidecar. |
+| **Mercure** (closed PR #1628): Part-DB publishes a private update per job; the agent subscribes with `?match=` (Mercure 1.x) | **Instant delivery** (under a second) when a hub is configured. The FrankenPHP image has a hub built in (the PR fixes its Caddyfile for Mercure 1.x); the Apache image needs a `dunglas/mercure` sidecar. |
 | Long-poll or SSE in PHP | Rejected: holds one of about 5 php-fpm workers per agent. |
 | WebSocket | Rejected: no benefit over SSE here. |
 
@@ -553,15 +558,18 @@ lines. Asking a printer what it is (a few bytes a printer of another language mi
 ## 12. Upstream changes
 
 Proposal: [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625) (posted 2026-10-27).
-Stacked PRs from `francisrath/Part-DB-server`: #1626 is merged, the drafts await the maintainer's review. All follow the
-`BrowserPluginSettings` pattern (settings class, default off, env override).
+Stacked PRs from `francisrath/Part-DB-server`: #1626 is merged; we closed the other three on 2026-12-08, after the
+maintainer asked for a generic communication layer, ideally its own bundle, instead of agent jobs in Part-DB's
+core. That is the [Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle)
+(draft, awaiting the maintainer's review), with a smaller Part-DB PR (print message, UI, permissions) to follow. All
+four PRs follow the `BrowserPluginSettings` pattern (settings class, default off, env override).
 
 | PR | Content |
 |---|---|
-| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button (merged 2026-12-07) | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. Off by default: an admin enables it under System → Settings → Misc → Local print agent → "Enable local print agent" (`/label/agent` is a 404 until then). |
-| [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs | `Agent` and `AgentJob` entities, the agent API (§4.2), a "Print agents" page (printers, state, jobs, Send again, share), a default printer per label profile, and a printer picker in the label dialog. Works through NAT with polling. |
-| [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure | Private per-agent updates and subscriber tokens in the heartbeat; fixes the FrankenPHP Caddyfile for Mercure 1.x. |
-| [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP | MCP tools `print_labels` and `get_label_printing_options`, which create agent jobs. |
+| [#1626](https://github.com/Part-DB/Part-DB-server/pull/1626) Print button (merged 2026-12-07, in 2.22.0) | A browser is connected once to the local agent (URL and pairing key in `localStorage`, via a fragment link from the agent's web UI). A Print button in the label dialog and printer icons in the "Label" menus open the agent's `/v1/handoff`, signed with WebCrypto. No CSP change. Off by default: an admin enables it under System → Settings → Misc → Local print agent → "Enable local print agent" (`/label/agent` is a 404 until then). |
+| [#1627](https://github.com/Part-DB/Part-DB-server/pull/1627) Agent jobs (closed) | `Agent` and `AgentJob` entities, the agent API (§4.2), a "Print agents" page (printers, state, jobs, Send again, share), a default printer per label profile, and a printer picker in the label dialog. Works through NAT with polling. |
+| [#1628](https://github.com/Part-DB/Part-DB-server/pull/1628) Mercure (closed) | Private per-agent updates and subscriber tokens in the heartbeat; fixes the FrankenPHP Caddyfile for Mercure 1.x. |
+| [#1653](https://github.com/Part-DB/Part-DB-server/pull/1653) MCP (closed) | MCP tools `print_labels` and `get_label_printing_options`, which create agent jobs. |
 
 **What stays out of Part-DB:** drivers, DPI, media catalogues, rasterisation, vendor names, Bluetooth/USB,
 discovery, installers.
@@ -678,7 +686,8 @@ wizard with setup window, discovery, SNMP status, media from the loaded roll; dr
 cask; `.deb`; Docker; usage report; SBOM and build provenance.
 
 Next:
-* Upstream: answer the maintainer on #1625 and the draft PRs; adapt the agent to whatever API lands.
+* Upstream: get the Remote Messenger bundle reviewed on #1625 and move the agent to its protocol; then the
+  Part-DB PR on top.
 * Hardware: test the untested families as testers or printers turn up (TSPL, EPL2,
   DYMO, P-touch raster, Phomemo).
 * Windows code signing (SignPath was declined; reapply later).
@@ -692,7 +701,7 @@ OAuth pairing.
 
 | Risk | Mitigation |
 |---|---|
-| Maintainer declines the upstream PRs or wants another shape | The agent is fully useful without them (bookmarklet, hot folder, CLI). PRs are small, opt-in and default-off. |
+| Maintainer declines server-side jobs or wants another shape | The agent is fully useful without them (Print button, bookmarklet, hot folder, CLI). PRs are small, opt-in and default-off. |
 | PHP holding connections exhausts php-fpm workers | Polling by default; Mercure for push; no long-poll. |
 | Browser policy changes (Local Network Access, mixed content) | Top-level navigation isn't fetch-gated; server-side jobs need no browser → agent traffic at all. |
 | Unsigned Windows binaries | SmartScreen instructions in the README; signing once a programme accepts the project. |
@@ -711,7 +720,7 @@ OAuth pairing.
 Posted 2026-10-27 as [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625): an
 outbound "agent" channel for Part-DB, starting with direct label printing (Print button, agent jobs with a
 `type`, optional Mercure push), also argued for live UI updates, pick-by-light (#948, #274) and NAT-friendly
-event subscriptions (#1339). Implemented as the draft PRs in §12.
+event subscriptions (#1339). What became of it is in §12.
 
 ---
 

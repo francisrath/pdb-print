@@ -19,17 +19,18 @@ Setting it up? Watch the [3-minute setup guide](https://youtu.be/nvtyrHoo1RQ).
    Raspberry Pi or server next to the printer ([install script or Docker](#install)).
 2. **Set up** in the browser: the [wizard](#set-up) connects Part-DB with a read-only API token, finds your
    printer and prints a test label.
-3. **Drag the [bookmarklet](#web-ui-and-bookmarklet)** to your bookmarks bar (until Part-DB gets its own
-   Print button).
-4. **Print:** on a part or storage location in Part-DB, click the bookmarklet. The label comes out at the
-   right size with sharp QR codes, no printer drivers involved.
+3. **Connect Part-DB's own Print button** (Part-DB 2.22 and newer; an admin
+   [switches it on](#web-ui-print-button-and-bookmarklet) once), or drag the bookmarklet to your bookmarks bar
+   (works with older versions too).
+4. **Print:** on a part or storage location in Part-DB, click Print or the bookmarklet. The label comes out
+   at the right size with sharp QR codes, no printer drivers involved.
 
 <p align="center"><img src="docs/images/flow.svg" width="880" alt="Part-DB sends a label PDF over HTTPS to pdb-print, which renders it at the print head's dots and sends it over the network, USB, serial or Bluetooth to the label printer"></p>
 
 ## How it works
 
-1. You ask for a label: with the bookmarklet on a Part-DB page, a Print button (with a Part-DB that has
-   the proposed print support, see below), a PDF saved to a hot folder, or `pdb-print print`.
+1. You ask for a label: with Part-DB's Print button (2.22 and newer), the bookmarklet on a Part-DB page, a
+   PDF saved to a hot folder, or `pdb-print print`.
 2. pdb-print fetches the label PDF from Part-DB's API (a read-only API token is enough) or reads the file.
 3. It renders the page at the print head's exact dots, turned to fit the loaded label, without
    anti-aliasing, so QR codes and barcodes stay sharp.
@@ -37,9 +38,9 @@ Setting it up? Watch the [3-minute setup guide](https://youtu.be/nvtyrHoo1RQ).
    Bluetooth. Before each job it checks the printer's status and, where the printer reports it, the
    loaded roll; after it, whether the label printed.
 
-pdb-print runs on the computer you work at, on a Raspberry Pi next to the printer, or in Docker. It works
-with Part-DB as it is today. A Print button inside Part-DB and print jobs from any device (also a phone)
-are proposed upstream in [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625).
+pdb-print runs on the computer you work at, on a Raspberry Pi next to the printer, or in Docker. The Print
+button and the bookmarklet print from a browser that can reach the agent. Print jobs from any device (also a
+phone) are proposed upstream in [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625).
 
 **Status:** everything described here is in the [latest release](https://github.com/francisrath/pdb-print/releases/latest). pdb-print is pre-1.0: the config
 format may still change between releases (the release notes say how). Which printers have been tested on
@@ -213,7 +214,7 @@ out mirrored or upside down. "Off-centre" prints a calibration label instead (a 
 a millimetre scale in the middle of each side) with ↑ ↓ ← → buttons that move the print and print it again,
 and saves the result as `offset_mm`.
 
-## Web UI and bookmarklet
+## Web UI, Print button and bookmarklet
 
 <p align="center"><img src="docs/images/web-ui.png" width="700" alt="The pdb-print web UI: Part-DB connected with a read-only token; three printers (a Brother QL-810W and a Zebra GK420d on the network, both OK with their media, and a Niimbot B21S on a serial port that is not plugged in), each with a Test print button; two label profiles mapped to printers, each with a bookmarklet to drag to the bookmarks bar"></p>
 
@@ -229,13 +230,11 @@ An admin first switches the feature on (it is off by default): System → Settin
 "Enable local print agent". Then click "Connect Part-DB's print button to this agent" in the UI once; the button
 then works like the bookmarklet. If that link opens a "404 Not Found" page in Part-DB, the setting is still off.
 
-**Experimental:** with a Part-DB that has the proposed print job API (not in upstream Part-DB yet; the API may
-still change), `serve` also fetches print jobs from Part-DB: it reports
-its printers every 30 s, and Part-DB's Print buttons (from any device, also a phone) send jobs to them. Nothing
-to set up beyond the API token; the agent identifies itself with a random `agent_id` saved in the config.
-If Part-DB has a Mercure hub set up, jobs arrive within a second; otherwise they wait for the next 30 s poll.
-With an older Part-DB this stays off. The agent reports each printer's online state to Part-DB with every
-heartbeat.
+**Not in Part-DB yet:** print jobs sent from any device (also a phone). `serve` can already fetch such jobs,
+but through the API of a [closed draft PR](https://github.com/Part-DB/Part-DB-server/pull/1627), so with any
+released Part-DB this stays off. The generic
+[Remote Messenger bundle](https://github.com/francisrath/remote-messenger-bundle) is planned to replace it; the
+discussion is in [Part-DB-server#1625](https://github.com/Part-DB/Part-DB-server/issues/1625).
 
 ## Command line
 
