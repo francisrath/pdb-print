@@ -47,6 +47,18 @@ models:
 
   # untested: added from "Raster Command Reference QL-600/QL-710W/QL-720NW" v1.02, 2026-11-20.
   # TIFF compression on both (p.11); 720 pins, same DK tables as the QL-800.
+  # QL-600 (added 2026-12-23): no M command (p.5), ESC i a FF after each job (p.6). The g command's "n=104"
+  # without compression (p.28) contradicts the 90 bytes of the pin tables (p.19), which we follow.
+  - id: QL-600
+    vendor: Brother
+    driver: brother
+    dialect: ql
+    dpi: 300
+    head_pins: 720
+    transports: [usb]
+    match: {status_code: 0x47, usb: ["04f9:20c0"], ieee1284_model: QL-600}
+    media: *dk
+    quirks: {<<: *ql, superfine: true, no_compression: true, no_compression_cmd: true, mode_reset: true}
   - id: QL-710W
     vendor: Brother
     driver: brother

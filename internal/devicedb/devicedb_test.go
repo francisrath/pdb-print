@@ -118,7 +118,8 @@ func TestLint(t *testing.T) {
 func TestQLUSBMatches(t *testing.T) {
 	db := devicedb.Default()
 	for id, usb := range map[string]string{"QL-800": "04f9:209b", "QL-810W": "04f9:209c", "QL-820NWB": "04f9:209d",
-		"QL-500": "04f9:2015", "QL-550": "04f9:2016", "QL-650TD": "04f9:201b"} {
+		"QL-500": "04f9:2015", "QL-550": "04f9:2016", "QL-650TD": "04f9:201b",
+		"QL-600": "04f9:20c0"} {
 		m, _ := db.Model(id)
 		if len(m.Match.USB) != 1 || m.Match.USB[0] != usb || m.Match.IEEE1284Model != id || !slices.Contains(m.Transports, "usb") {
 			t.Errorf("%s: %+v transports %v", id, m.Match, m.Transports)
@@ -356,7 +357,7 @@ func TestAddedModels(t *testing.T) {
 			t.Errorf("%q: %v %v, want %s", hi, m, ok, want)
 		}
 	}
-	for code, want := range map[int]string{0x35: "QL-700", 0x43: "QL-1100", 0x50: "QL-1050", 0x51: "QL-650TD", 0x68: "PT-P750W", 0x71: "PT-P900"} {
+	for code, want := range map[int]string{0x35: "QL-700", 0x43: "QL-1100", 0x47: "QL-600", 0x50: "QL-1050", 0x51: "QL-650TD", 0x68: "PT-P750W", 0x71: "PT-P900"} {
 		if m, ok := db.ModelByStatusCode("brother", code); !ok || m.ID != want {
 			t.Errorf("status code 0x%02x: %v, want %s", code, m, want)
 		}

@@ -21,6 +21,7 @@ import (
 // QL-1100/1110NWB/1115NWB) and the older "QL-500/550/560/570/580N/650TD/700/1050/1060N Command
 // Reference". The head is 720 pins, or 1296 on the wide models (head_pins); the older models lack
 // some commands (quirks no_mode_switch, no_compression_cmd, no_cut_count, no_expanded_mode).
+// The QL-600 resets its command mode after a job (quirk mode_reset).
 
 const (
 	qlInvalidateN = 400
@@ -261,6 +262,9 @@ func (d *ql) Encode(w io.Writer, job *driver.Job) error {
 		} else {
 			b.WriteByte(0x0c) // print
 		}
+	}
+	if d.model.QuirkBool("mode_reset") {
+		b.Write([]byte{0x1b, 'i', 'a', 0xff}) // QL-600: back to the default mode, once per job
 	}
 	_, err := w.Write(b.Bytes())
 	return err

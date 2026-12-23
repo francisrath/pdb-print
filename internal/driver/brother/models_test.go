@@ -200,6 +200,24 @@ func TestQL650TD(t *testing.T) {
 	}
 }
 
+// The QL-600 has no M command and wants the default mode back once, after the job's last page
+// (QL-600/710W/720NW reference p.5-6).
+func TestQL600ModeReset(t *testing.T) {
+	pages := []*image.Gray{testPage(306, 160), testPage(306, 160)}
+	b := encodeFor(t, "QL-600", "dk-22210", pages, "")
+	reset := []byte{0x1b, 'i', 'a', 0xff}
+	if !bytes.HasSuffix(b, append([]byte{0x1a}, reset...)) || bytes.Count(b, reset) != 1 {
+		t.Errorf("job ends % x, want one mode reset after the last page", b[len(b)-8:])
+	}
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'a', 1}) ||
+		!bytes.Contains(b, []byte{0x1b, 'i', 'A', 1, 0x1b, 'i', 'K', 0x08, 0x1b, 'i', 'd', 35, 0, 'g', 0, 90}) {
+		t.Error("want raster mode, the cut commands and 90-byte lines without an M command")
+	}
+	if b := encodeFor(t, "QL-710W", "dk-22210", pages, ""); bytes.Contains(b, reset) {
+		t.Error("QL-710W got the QL-600's mode reset")
+	}
+}
+
 // Both report model code 0x4F (p.12), so the status names the pair; the roll still resolves.
 func TestQL500550Status(t *testing.T) {
 	b := make([]byte, 32)
