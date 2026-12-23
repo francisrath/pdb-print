@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -249,6 +250,25 @@ func TestFetchHoldsUnreportedMessages(t *testing.T) {
 		if !strings.HasSuffix(fetches[i], want[i]) {
 			t.Errorf("fetch %d: %q, want …%s", i, fetches[i], want[i])
 		}
+	}
+}
+
+// With as many unreported messages as a fetch can name, nothing new is fetched until one got through.
+func TestFullHoldingStopsFetching(t *testing.T) {
+	f, l := newFake(t)
+	for i := range remotemessenger.MaxHolding {
+		l.unreported = append(l.unreported, outcome{id: strconv.Itoa(i), ok: true})
+	}
+	f.fail["/0/ack"] = http.StatusBadGateway
+	if wait := l.round(context.Background()); wait <= 0 || wait > retryWait {
+		t.Errorf("wait %v", wait)
+	}
+	if got := f.only("POST /fetch"); len(got) != 0 {
+		t.Errorf("fetched with a full holding list: %d", len(got))
+	}
+	l.round(context.Background()) // the reports get through again
+	if got := f.only("POST /fetch"); len(got) != 1 || len(l.unreported) != 0 {
+		t.Errorf("fetches %d, unreported %d", len(got), len(l.unreported))
 	}
 }
 

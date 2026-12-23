@@ -108,6 +108,9 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 	if !l.reg.Client.Approved || l.Paused != nil && l.Paused() {
 		return untilHeartbeat // keep sending heartbeats; nothing to fetch
 	}
+	if len(l.unreported) >= remotemessenger.MaxHolding {
+		return min(retryWait, untilHeartbeat) // holding can't name more: report these before taking new messages
+	}
 	long := min(time.Duration(l.reg.Fetch.LongPollMaxSeconds)*time.Second, untilHeartbeat, maxLongPoll)
 	start := l.clock()
 	// One message at a time: a fetched message is reserved, and one that waited behind others or behind
@@ -146,7 +149,7 @@ func (l *Loop) round(ctx context.Context) time.Duration {
 // an answer that got lost) comes back at once instead of after its reservation.
 func (l *Loop) holding() []string {
 	ids := []string{} // not nil: "none" is what lets Part-DB release the others
-	for _, o := range l.unreported[:min(len(l.unreported), remotemessenger.MaxHolding)] {
+	for _, o := range l.unreported {
 		ids = append(ids, o.id)
 	}
 	return ids
