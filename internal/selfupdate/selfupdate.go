@@ -104,7 +104,7 @@ func (u *Updater) Apply(ctx context.Context, version string) error {
 	} else if err != nil {
 		return fmt.Errorf("waiting for running jobs: %w", err)
 	}
-	// ponytail: a fixed grace for a just-finished Part-DB job to report its result before we exit; a
+	// ponytail: a fixed grace for a just-finished Part-DB job to be acknowledged before we exit; a
 	// real handoff with agentjobs (wait for its report) if reports ever get cut off.
 	time.Sleep(grace)
 	if err = u.swap(tmp); err == nil {

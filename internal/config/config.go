@@ -31,7 +31,7 @@ type Config struct {
 	// is slow; PDFium elsewhere) | on (pdftoppm from PATH everywhere) | off | a path.
 	// PDB_PRINT_PDFTOPPM overrides it.
 	Pdftoppm string `yaml:"pdftoppm,omitempty"`
-	// AgentID identifies this agent to Part-DB's print job API (a random UUID, generated once).
+	// AgentID identifies this agent to Part-DB as a Remote Messenger client (a random UUID, generated once).
 	AgentID string `yaml:"agent_id,omitempty"`
 	// EnvPairingKey is the pairing key of the instance that PDB_PRINT_URL defines (a Docker agent
 	// without instances in the config): generated once, so Part-DB's print button stays connected
