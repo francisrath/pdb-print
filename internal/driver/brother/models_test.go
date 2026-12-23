@@ -185,6 +185,21 @@ func TestQL500550Cut(t *testing.T) {
 	}
 }
 
+// The QL-650TD has the mode switch and "cut at end" but no ESC i A, and takes compressed lines only over
+// its serial port (reference p.4, 18–22), so over USB it gets M 0 and full lines.
+func TestQL650TD(t *testing.T) {
+	b := encodeFor(t, "QL-650TD", "dk-22210", []*image.Gray{testPage(306, 100)}, "")
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'a', 1}) || bytes.Contains(b, []byte("\x1biA")) {
+		t.Error("want ESC i a and no ESC i A")
+	}
+	if !bytes.Contains(b, []byte{0x1b, 'i', 'M', 0x40, 0x1b, 'i', 'K', 0x08, 0x1b, 'i', 'd', 35, 0, 'M', 0, 'g', 0, 90}) {
+		t.Error("want auto cut, cut at end, 35-dot margin, no compression, then 90-byte lines")
+	}
+	if n := bytes.Count(b, []byte{'g', 0, 90}); n != 295 { // 25 mm minimum (p.9)
+		t.Errorf("%d lines, want 295", n)
+	}
+}
+
 // Both report model code 0x4F (p.12), so the status names the pair; the roll still resolves.
 func TestQL500550Status(t *testing.T) {
 	b := make([]byte, 32)

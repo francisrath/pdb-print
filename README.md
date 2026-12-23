@@ -322,7 +322,7 @@ keep their size. Most printers can't print to the very edge of the media, and th
 that margin clear: Brother DK rolls lose 1.5 mm each side (1.7 mm on the 102 mm rolls, 2 mm on DK-N55224),
 die-cut DK labels also 3 mm at each end (4.9–5.7 mm on DK-11241 and DK-11247), continuous DK tape 3 mm at each
 end too, 3.7 mm on the QL-810W (the QL feeds that blank before and after the print, within the label's length; the
-shortest continuous label is 18.6 mm, 20.2 mm on the QL-810W, 31 mm on the QL-500, QL-550, QL-560 and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
+shortest continuous label is 18.6 mm, 20.2 mm on the QL-810W, 31 mm on the QL-500, QL-550, QL-560, QL-650TD and the 102 mm QLs), P-touch tape 0.7–4.5 mm each
 side, receipt paper 4.5 mm (57 mm) or 4 mm (80 mm). Ink there is trimmed and the job reports it
 (`label has ink on the media's unprintable edges (1.5 mm each side); it was trimmed`). Part-DB's default page
 margins (about 3 mm top and bottom, 1.6 mm left and right) don't cover every roll, so check them against yours.

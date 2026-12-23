@@ -94,6 +94,18 @@ models:
     match: {usb: ["04f9:2016"], ieee1284_model: QL-550}
     media: *dk
     quirks: *ql500
+  # QL-650TD (added 2026-12-23): no ESC i A (p.19); TIFF only over its serial port (p.21), so USB gets plain lines.
+  # Early firmware has no "cut at end" (p.20).
+  - id: QL-650TD
+    vendor: Brother
+    driver: brother
+    dialect: ql
+    dpi: 300
+    head_pins: 720
+    transports: [usb]
+    match: {status_code: 0x51, usb: ["04f9:201b"], ieee1284_model: QL-650TD}
+    media: *dk
+    quirks: {min_lines: 295, max_lines: 11811, feed_margin: 35, no_compression: true, no_cut_count: true}
   - id: QL-560
     vendor: Brother
     driver: brother
