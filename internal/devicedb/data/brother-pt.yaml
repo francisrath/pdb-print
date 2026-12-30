@@ -87,6 +87,22 @@ models:
     media: *tze128
     quirks: &ptr128b {min_lines: 31, max_lines: 7086, feed_margin: 14, no_cut_count: true, cut_modes: {chain: [0x40, 0x00], per_label: [0x40, 0x08], none: [0x00, 0x00]}}
     defaults: {cut: chain}
+  # No Brother command reference for the PT-D450: the PT-P700 raster dialect (128 pins, 180 dpi), USB id
+  # from the device itself. Manual cutter only, so cut: per_label feeds the whole label out (chain leaves
+  # its end in the printer). Tested on 18 mm tape over USB on Linux, 2026-12-30.
+  - id: PT-D450
+    vendor: Brother
+    driver: brother
+    dialect: pt-raster
+    dpi: 180
+    head_pins: 128
+    transports: [usb]
+    match: {usb: ["04f9:2073"], ieee1284_model: PT-D450}
+    media: *tze128
+    quirks: *ptr128b
+    defaults: {cut: per_label}
+    tested: community
+    tested_note: USB on Linux, 18 mm tape, 2026-12-30
   - id: PT-E500
     vendor: Brother
     driver: brother
