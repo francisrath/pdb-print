@@ -98,7 +98,7 @@ models:
     head_pins: 128
     transports: [usb]
     match: {usb: ["04f9:2073"], ieee1284_model: PT-D450}
-    media: *tze128
+    media: [tze-6, tze-9, tze-12, tze-18]
     quirks: *ptr128b
     defaults: {cut: per_label}
     tested: community
