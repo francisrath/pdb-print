@@ -20,6 +20,7 @@ them by hand: change the data and run `go test ./internal/devicedb -run TestPrin
 | Status | Model | Connections | Driver | Notes |
 |---|---|---|---|---|
 | ✅ maintainer | PT-9500PC | USB | brother/pt-cbp | USB on a Raspberry Pi and on Windows 11, 2026-11; USB on macOS, 2026-12 |
+| ✅ community | PT-D450 | USB | brother/pt-raster | USB on Linux, 18 mm tape, 2026-12-30 |
 | 🟡 | PT-E500 | USB | brother/pt-raster |  |
 | 🟡 | PT-E550W | Network, USB | brother/pt-raster |  |
 | 🟡 | PT-P700 | USB | brother/pt-raster |  |
